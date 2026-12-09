@@ -1,6 +1,6 @@
 import { feeShare, groupShare, presetLines, statement } from "./pricing.js";
-import { renderStatement } from "./statement.js";
-import { distChart, esc, pctFmt, usd } from "./charts.js";
+import { lineKey, placeStatement, renderStatement, svcValue } from "./statement.js";
+import { HISTORY_COLS, distChart, esc, pctFmt, usd } from "./charts.js";
 import { npiRecord, pricingTables, zipToLocality } from "./data.js";
 import { SPEC_NAMES, impactGroup } from "./names.js";
 import { searchNames } from "./search.js";
@@ -81,51 +81,30 @@ function compute() {
 }
 
 let drawnLoc; // locality at the last draw: the map only repaints its "you" marker when this changes
-/** Where focus is in the statement: its action, its line (the object, so take the mark before changing st.lines),
-    and its position among controls with that action, read from the DOM before a redraw replaces it. */
-function focusMark(root) {
-  const a = document.activeElement;
-  if (!root.contains(a) || a === root) return null;
-  const act = a.dataset.act;
-  const tr = a.closest("tr[data-i]");
-  return { act, line: tr ? st.lines[Number(tr.dataset.i)] : null, at: act ? [...root.querySelectorAll(`[data-act="${act}"]`)].indexOf(a) : -1, rows: root.querySelectorAll("tr[data-i]").length };
-}
-function focusRestore(root, m) {
-  const same = m.act ? [...root.querySelectorAll(`[data-act="${m.act}"]`)] : [];
-  const j = m.line ? st.lines.indexOf(m.line) : -1;
-  const el = (j >= 0 && root.querySelector(`tr[data-i="${j}"] [data-act="${m.act}"]`)) // the same line, if it is still shown
-    || (m.act === "more" && root.querySelectorAll("tr[data-i]")[m.rows]?.querySelector("[data-act]")) // first newly shown line
-    || (m.act === "rm" && same[Math.min(m.at, same.length - 1)]) // after a removal: the next line's Remove, or the last
-    || (m.line && m.act !== "rm" ? $("#statement h2") : root.querySelector("#add-code")); // a line no longer shown: the heading
-  el?.focus({ preventScroll: true });
-}
 
-/* An edit to the lines not yet drawn (touch() sets it; a services box sets it and draws on the next tick). Any redraw
-   of the same statement marks the statement edited; a new statement (a preset or clinician load) replaces the lines
-   the edit was made on, so drops it. */
-let editPending = false;
+/** An edit to the statement's lines: a typical practice becomes a custom one; a clinician's is marked edited. */
 function markEdited() {
   if (st.source === "preset") { st.source = "custom"; st.title = `${st.title}, edited`; }
   if (st.source === "npi") { st.edited = true; st.volumes = st.volumes.replace(/( \(edited\))?$/, " (edited)"); }
 }
 
-/** press: a new statement (the stamp animates; focus is the caller's business). quiet: drawn from the URL, not announced. */
-function draw({ press = false, quiet = false, mark = null } = {}) {
+/** press: a new statement (drawn fresh, the stamp animates; focus is the caller's business). Otherwise the sheet is
+    patched in place, so the control that has focus, or that a click started on, survives the redraw.
+    quiet: drawn from the URL, not announced. refocus: where focus goes if the control that had it was removed. */
+function draw({ press = false, quiet = false, refocus = null } = {}) {
   const root = $("#st-root");
   if (!T) return;
-  if (editPending && !press) markEdited();
-  editPending = false;
   const { res, cfKind, loc } = compute();
   const view = {
     ...st,
     specName: SPEC_NAMES[st.specKey] || st.specKey,
     locName: st.locKey ? `${loc.name}, ${loc.state}` : "National average (no ZIP)",
   };
-  if (!press) mark ??= focusMark(root);
-  root.innerHTML = renderStatement(view, res, {
+  const had = root.contains(document.activeElement);
+  placeStatement(root, renderStatement(view, res, {
     table: T.table, rbcs: T.rbcs, cf: { 2026: T.table.cf[2026][cfKind], 2027: T.table.cf[2027][cfKind] },
-  });
-  if (mark && !press) focusRestore(root, mark);
+  }), { fresh: press });
+  if (had && !press && !root.contains(document.activeElement)) (refocus?.() || $("#statement h2")).focus({ preventScroll: true });
   if (!quiet) {
     announce(res.rows.length
       ? `Statement updated: ${pctFmt(res.pct)}, ${res.change > 0 ? "+" : ""}${usd(res.change, 0)} for the same services in 2027.`
@@ -208,7 +187,7 @@ async function loadNpi(npi, { scroll = true, quiet = false } = {}) {
 }
 
 /* URL state: ?npi=…[&s=…&z=…&l=…] (an NPI statement's changes from its record) or ?s=<specialty>&z=<zip>&qp=1&l=code:pos:n,… */
-const linesParam = () => st.lines.map((l) => `${l.mod ? `${l.hcpcs}-${l.mod}` : l.hcpcs}:${l.pos}:${Math.round(l.services * 10) / 10}`).join(",");
+const linesParam = () => st.lines.map((l) => `${l.mod ? `${l.hcpcs}-${l.mod}` : l.hcpcs}:${l.pos}:${svcValue(l.services)}`).join(",");
 function parseLines(l) {
   return l.split(",").slice(0, 400).map((t) => {
     const [code, pos, n] = t.split(":");
@@ -290,16 +269,25 @@ async function setZip(z, { quiet = false } = {}) {
 
 function wireStatement() {
   const root = $("#st-root");
+  const lineRows = () => root.querySelectorAll("tr[data-k^=line-]");
+  const lineOf = (tr) => (tr ? st.lines.find((l) => lineKey(l) === tr.dataset.k) : null);
   root.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
-    const tr = b.closest("tr[data-i]");
-    const line = tr ? st.lines[Number(tr.dataset.i)] : null;
+    const line = lineOf(b.closest("tr[data-k]"));
     const act = b.dataset.act;
-    const mark = focusMark(root); // before st.lines changes
-    if (act === "pos" && line) { line.pos = line.pos === "F" ? "O" : "F"; touch(mark); }
-    if (act === "rm" && line) { st.lines.splice(Number(tr.dataset.i), 1); touch(mark); }
-    if (act === "more") { st.expanded = true; draw({ quiet: true }); }
+    if (act === "pos" && line) { line.pos = line.pos === "F" ? "O" : "F"; edit(); }
+    if (act === "rm" && line) {
+      const at = [...root.querySelectorAll('[data-act="rm"]')].indexOf(b);
+      st.lines.splice(st.lines.indexOf(line), 1);
+      // Focus goes to the next line's Remove button, or the last one, or the add-a-code box.
+      edit(() => { const rms = root.querySelectorAll('[data-act="rm"]'); return rms[Math.min(at, rms.length - 1)] || $("#add-code"); });
+    }
+    if (act === "more") {
+      const shown = lineRows().length;
+      st.expanded = true;
+      draw({ quiet: true, refocus: () => lineRows()[shown]?.querySelector("[data-act]") }); // the first newly shown line
+    }
     if (act === "link") {
       try { await navigator.clipboard.writeText(location.href); toast("Link copied"); } catch { toast("Copy the address bar to share this statement"); }
     }
@@ -308,14 +296,12 @@ function wireStatement() {
   });
   root.addEventListener("change", (e) => {
     if (e.target.dataset.act !== "svc") return;
-    const tr = e.target.closest("tr[data-i]");
-    const line = st.lines[Number(tr.dataset.i)];
+    const line = lineOf(e.target.closest("tr[data-k]"));
+    if (!line) return;
     line.services = Math.max(0, Number(e.target.value) || 0);
-    editPending = true;
-    // Draw on the next tick: a Tab fires change before focus moves, so focus is then on the control it went to.
-    setTimeout(() => { if (editPending) draw(); });
+    e.target.value = svcValue(line.services); // e.g. "012" reads back as "12"
+    edit();
   });
-  let suggestTimer = 0;
   root.addEventListener("input", (e) => {
     if (e.target.id !== "add-code") return;
     const q = e.target.value;
@@ -347,9 +333,10 @@ function wireStatement() {
   $("#st-aco").addEventListener("change", (e) => { st.aco = e.target.checked; draw(); });
 }
 
-function touch(mark) {
-  editPending = true;
-  draw({ mark });
+/** The lines changed: mark the statement edited and redraw it in place. */
+function edit(refocus) {
+  markEdited();
+  draw({ refocus });
 }
 
 /** Show or hide a result list (the lookup and the add-a-code box). `clear` empties it too, so ArrowDown can't reopen old results. */
@@ -368,6 +355,7 @@ function listKeys(e, input, ul) {
 }
 
 let codeIndex = null;
+let suggestTimer = 0; // a pending suggestion search for the add-a-code box
 function suggestCodes(q) {
   const ul = $("#add-results");
   q = q.trim().toLowerCase();
@@ -402,7 +390,12 @@ function addCode(k) {
   // Default to office only where 2027 has a non-facility rate (or, for a code deleted in 2027, 2026 had one).
   const officeOk = r && (r[5] != null || (r[4] == null && r[6] == null && r[1] != null));
   st.lines.unshift({ hcpcs, mod, pos: officeOk ? "O" : "F", services: 100 });
-  touch({}); // an empty mark: focus goes back to the add-a-code box
+  const input = $("#add-code");
+  clearTimeout(suggestTimer); // a search still pending for the text just added would reopen the list
+  input.value = "";
+  showList($("#add-results"), false, { clear: true });
+  edit();
+  input.focus({ preventScroll: true }); // ready for the next code
 }
 
 /* ---------------- lookup ---------------- */
@@ -535,7 +528,8 @@ function wireHistory() {
   svg.addEventListener("mousemove", (e) => {
     const r = e.target.closest(".hhit");
     if (!r) return hideTip();
-    showTip(`<b>${r.dataset.year}</b><table><tr><td>Conversion factor</td><td>$${Number(r.dataset.cf).toFixed(4)}</td></tr><tr><td>1992 CF grown by the MEI</td><td>$${r.dataset.mei}</td></tr></table>`, e);
+    const d = { cf: Number(r.dataset.cf), mei: Number(r.dataset.mei) };
+    showTip(`<b>${r.dataset.year}</b><table>${HISTORY_COLS.map(([c, f]) => `<tr><td>${c}</td><td>${f(d)}</td></tr>`).join("")}</table>`, e);
   });
   svg.addEventListener("mouseleave", hideTip);
 }

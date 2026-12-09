@@ -111,9 +111,15 @@ export function historyChart(series) {
   return s + `</svg>`;
 }
 
+/** One year's figures, as both the history table and the chart's hover tip show them: [label, format(d)]. */
+export const HISTORY_COLS = [
+  ["Conversion factor", (d) => `$${d.cf.toFixed(4)}`],
+  ["1992 CF grown by the MEI", (d) => `$${d.mei.toFixed(2)}`],
+];
+
 export function historyTable(series) {
-  let s = `<details class="note"><summary>Table: every year</summary><table class="lines"><thead><tr><th>Year</th><th class="n">Conversion factor</th><th class="n">1992 CF grown by the MEI</th></tr></thead><tbody>`;
-  for (const d of series) s += `<tr><td>${d.year}</td><td class="n v">$${d.cf.toFixed(4)}</td><td class="n v">$${d.mei.toFixed(2)}</td></tr>`;
+  let s = `<details class="note"><summary>Table: every year</summary><table class="lines"><thead><tr><th>Year</th>${HISTORY_COLS.map(([c]) => `<th class="n">${c}</th>`).join("")}</tr></thead><tbody>`;
+  for (const d of series) s += `<tr><td>${d.year}</td>${HISTORY_COLS.map(([, f]) => `<td class="n v">${f(d)}</td>`).join("")}</tr>`;
   return s + `</tbody></table></details>`;
 }
 
