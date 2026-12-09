@@ -302,7 +302,6 @@ function wireStatement() {
     e.target.value = svcValue(line.services); // e.g. "012" reads back as "12"
     edit();
   });
-  let suggestTimer = 0;
   root.addEventListener("input", (e) => {
     if (e.target.id !== "add-code") return;
     const q = e.target.value;
@@ -356,6 +355,7 @@ function listKeys(e, input, ul) {
 }
 
 let codeIndex = null;
+let suggestTimer = 0; // a pending suggestion search for the add-a-code box
 function suggestCodes(q) {
   const ul = $("#add-results");
   q = q.trim().toLowerCase();
@@ -391,6 +391,7 @@ function addCode(k) {
   const officeOk = r && (r[5] != null || (r[4] == null && r[6] == null && r[1] != null));
   st.lines.unshift({ hcpcs, mod, pos: officeOk ? "O" : "F", services: 100 });
   const input = $("#add-code");
+  clearTimeout(suggestTimer); // a search still pending for the text just added would reopen the list
   input.value = "";
   showList($("#add-results"), false, { clear: true });
   edit();

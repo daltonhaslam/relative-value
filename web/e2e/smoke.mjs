@@ -176,9 +176,10 @@ assert.equal(await p.$("#st-root [data-act='more']"), null);
 // 13. keyboard: Show all moves focus to the first newly shown line; removing every line ends on the add-a-code box
 await p.goto(`${url}?s=FAMILY%20PRACTICE`, { waitUntil: "networkidle" });
 await p.waitForSelector("#st-root [data-act='more']");
+const shown13 = await p.$$eval(ROW, (r) => r.length);
 await p.focus("#st-root [data-act='more']");
 await p.keyboard.press("Enter");
-assert.ok(await p.evaluate(() => document.activeElement === document.querySelectorAll("#st-root tr[data-k^=line-]")[14]?.querySelector("button.pos")), "focus on the first newly shown line");
+assert.ok(await p.evaluate((n) => document.activeElement === document.querySelectorAll("#st-root tr[data-k^=line-]")[n]?.querySelector("button.pos"), shown13), "focus on the first newly shown line");
 await p.goto(`${url}?s=FAMILY%20PRACTICE&l=99213:O:100,99214:O:200`, { waitUntil: "networkidle" });
 await p.waitForSelector(`${ROW} td.code:text('99214')`);
 await p.focus(`${ROW} >> nth=1 >> button.x`);
@@ -187,6 +188,16 @@ assert.ok(await p.evaluate(() => document.activeElement.matches("#st-root tr:has
 await p.keyboard.press("Enter");
 assert.ok(await p.evaluate(() => document.activeElement.id === "add-code"), "no lines left: the add-a-code box");
 assert.ok(await p.isVisible("#st-root p.empty"));
+
+// 14. a load error shown above the statement doesn't leave a second sheet behind on the next edit
+const p2 = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+await p2.route("**/_vercel/insights/script.js", (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
+await p2.route("**/data/zip-locality.json", (r) => r.fulfill({ status: 503, body: "" }));
+await p2.goto(`${url}?s=FAMILY%20PRACTICE&z=22401`, { waitUntil: "networkidle" });
+await p2.waitForSelector("#st-root > p.empty");
+await p2.check("#st-qp");
+await p2.waitForFunction(() => document.querySelectorAll("#st-root .sheet").length === 1 && !document.querySelector("#st-root > p.empty"));
+await p2.close();
 
 await b.close();
 assert.deepEqual(errors, []);

@@ -128,7 +128,7 @@ export function renderStatement(state, res, { table, rbcs, cf }) {
    an input is kept and brought up to date, so a click that started on a button still lands on it and focus stays
    where it was. Anything else that changed is swapped whole. Children carrying data-k (the sheet's parts, the
    table's rows) are matched by key; others by position. data-keep (the add-a-code box) is never touched. */
-const CONTROLS = "button, input";
+const CONTROLS = "button, input, select, textarea, a[href], summary, [tabindex]"; // anything a click or focus can land on
 const tpl = document.createElement("template");
 
 function morph(live, next) {
@@ -143,7 +143,7 @@ function morph(live, next) {
     const v = next.getAttribute("value") ?? "";
     if (live.value !== v) live.value = v;
   } else if (live.tagName === "BUTTON") {
-    if (live.textContent !== next.textContent) live.textContent = next.textContent;
+    if (live.innerHTML !== next.innerHTML) live.innerHTML = next.innerHTML;
   } else {
     morphChildren(live, next);
   }
@@ -174,7 +174,8 @@ function morphChildren(live, next) {
 /** Put a statement's markup (from renderStatement) in root: in place if root already shows one, else fresh. */
 export function placeStatement(root, html, { fresh = false } = {}) {
   const live = root.firstElementChild;
-  if (fresh || !live) { root.innerHTML = html; return; }
+  // Anything but a lone sheet (nothing yet, the no-script note, an error above the sheet): draw fresh.
+  if (fresh || !live?.classList.contains("sheet") || root.childElementCount > 1) { root.innerHTML = html; return; }
   tpl.innerHTML = html;
   morph(live, tpl.content.firstElementChild);
   tpl.content.replaceChildren(); // don't hold the unused copy until the next draw
