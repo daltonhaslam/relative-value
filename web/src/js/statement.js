@@ -173,9 +173,9 @@ function morphChildren(live, next) {
 
 /** Put a statement's markup (from renderStatement) in root: in place if root already shows one, else fresh. */
 export function placeStatement(root, html, { fresh = false } = {}) {
-  const live = root.firstElementChild;
-  // Anything but a lone sheet (nothing yet, the no-script note, an error above the sheet): draw fresh.
-  if (fresh || !live?.classList.contains("sheet") || root.childElementCount > 1) { root.innerHTML = html; return; }
+  const live = root.querySelector(":scope > .sheet");
+  if (fresh || !live) { root.innerHTML = html; return; }
+  for (const c of [...root.children]) if (c !== live) c.remove(); // e.g. a load error shown above the sheet
   tpl.innerHTML = html;
   morph(live, tpl.content.firstElementChild);
   tpl.content.replaceChildren(); // don't hold the unused copy until the next draw

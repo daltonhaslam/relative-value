@@ -193,10 +193,13 @@ assert.ok(await p.isVisible("#st-root p.empty"));
 const p2 = await b.newPage({ viewport: { width: 1440, height: 1000 } });
 await p2.route("**/_vercel/insights/script.js", (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
 await p2.route("**/data/zip-locality.json", (r) => r.fulfill({ status: 503, body: "" }));
+p2.on("pageerror", (e) => errors.push(e.message));
 await p2.goto(`${url}?s=FAMILY%20PRACTICE&z=22401`, { waitUntil: "networkidle" });
-await p2.waitForSelector("#st-root > p.empty");
+await p2.waitForSelector("#st-root > p.empty:text('zip-locality.json')");
+const qpBox = await p2.$("#st-root .sheet");
 await p2.check("#st-qp");
 await p2.waitForFunction(() => document.querySelectorAll("#st-root .sheet").length === 1 && !document.querySelector("#st-root > p.empty"));
+assert.ok(await qpBox.evaluate((el) => el.isConnected), "the sheet was patched in place, not rebuilt");
 await p2.close();
 
 await b.close();
