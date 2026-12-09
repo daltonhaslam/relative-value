@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 
 const url = process.env.URL || "http://localhost:8765/";
+const ROW = "#st-root tr[data-k^=line-]"; // a statement line
 const shots = new URL("./screenshots/", import.meta.url).pathname;
 // Pick a real record from a shard (public CMS data); keep its identity out of logs.
 const shard = JSON.parse(gunzipSync(readFileSync(new URL("../../docs/data/npi/214.json.gz", import.meta.url))));
@@ -43,7 +44,7 @@ assert.ok(found, "name search returned results");
 
 // 4. edit: change volume, toggle place, remove a line, add a code
 const before = await p.textContent("#st-root .total-big");
-const svcLine = await p.getAttribute("#st-root tr[data-k^=line-] >> nth=0", "data-k");
+const svcLine = await p.getAttribute(`${ROW} >> nth=0`, "data-k");
 await p.fill("#st-root input.svc >> nth=0", "1");
 await p.press("#st-root input.svc >> nth=0", "Tab");
 await p.waitForFunction((t) => document.querySelector("#st-root .total-big").textContent !== t, before, { timeout: 250 });
@@ -51,14 +52,14 @@ await p.waitForFunction(() => /^Statement updated: /.test(document.querySelector
 // Tab out of the services box lands on the next control of the same line (its Remove button), not on <body>
 assert.equal(await p.evaluate(() => document.activeElement.closest("#st-root tr[data-k^=line-]")?.dataset.k + document.activeElement.dataset.act), `${svcLine}rm`);
 // keyboard edits keep focus on the same control (the statement redraws)
-const posLine = await p.getAttribute("#st-root tr[data-k^=line-] >> nth=0", "data-k");
-await p.focus("#st-root tr[data-k^=line-] >> nth=0 >> button.pos");
+const posLine = await p.getAttribute(`${ROW} >> nth=0`, "data-k");
+await p.focus(`${ROW} >> nth=0 >> button.pos`);
 await p.keyboard.press("Enter");
 assert.equal(await p.evaluate(() => document.activeElement.closest("tr[data-k^=line-]")?.dataset.k + document.activeElement.dataset.act), `${posLine}pos`);
-const nRows = await p.$$eval("#st-root tr[data-k^=line-]", (r) => r.length);
+const nRows = await p.$$eval(`${ROW}`, (r) => r.length);
 await p.focus("#st-root button.x >> nth=0");
 await p.keyboard.press("Enter");
-assert.equal(await p.$$eval("#st-root tr[data-k^=line-]", (r) => r.length), nRows - 1);
+assert.equal(await p.$$eval(`${ROW}`, (r) => r.length), nRows - 1);
 assert.ok(await p.evaluate(() => document.activeElement.matches("#st-root button.x")), "focus moves to the next remove button");
 // add a code: Escape closes the suggestions; an IME-confirming Enter adds nothing; a click adds
 await p.fill("#add-code", "knee replacement");
@@ -67,11 +68,11 @@ await p.waitForFunction(() => /^\d+ suggestions?\. Press Down to choose\.$/.test
 await p.press("#add-code", "Escape");
 assert.ok(await p.isHidden("#add-results"));
 await p.evaluate(() => document.querySelector("#add-code").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })));
-assert.equal(await p.$$eval("#st-root tr[data-k^=line-]", (r) => r.length), nRows - 1, "IME Enter added a line");
+assert.equal(await p.$$eval(`${ROW}`, (r) => r.length), nRows - 1, "IME Enter added a line");
 await p.fill("#add-code", "knee replacement ");
 await p.waitForSelector("#add-results button[data-code='27447']");
 await p.click("#add-results button[data-code='27447']");
-await p.waitForSelector("#st-root tr[data-k^=line-] td.code:text('27447')");
+await p.waitForSelector(`${ROW} td.code:text('27447')`);
 assert.ok(await p.evaluate(() => document.activeElement.id === "add-code"), "focus back on the add-a-code box");
 
 // 5. ZIP -> locality (preset path)
@@ -112,18 +113,18 @@ assert.equal(await p.textContent("#live"), "");
 // 10. keyboard: edit a services box (Enter), then remove another line with its Remove button (Enter). The edit
 // survives and the line removed is the one chosen. Four lines, so "Show all" can't hide a row.
 await p.goto(`${url}?s=FAMILY%20PRACTICE&l=99213:O:100,99214:O:200,27447:F:5,93306:O:10`, { waitUntil: "networkidle" });
-await p.waitForSelector("#st-root tr[data-k^=line-] td.code:text('93306')");
-const codes = () => p.$$eval("#st-root tr[data-k^=line-] td.code", (t) => t.map((x) => x.textContent));
+await p.waitForSelector(`${ROW} td.code:text('93306')`);
+const codes = () => p.$$eval(`${ROW} td.code`, (t) => t.map((x) => x.textContent));
 assert.deepEqual(await codes(), ["99213", "99214", "27447", "93306"]);
 const t0 = await p.textContent("#st-root .total-big");
-await p.fill("#st-root tr[data-k^=line-]:has(td.code:text('99213')) input.svc", "7");
-await p.press("#st-root tr[data-k^=line-]:has(td.code:text('99213')) input.svc", "Enter");
+await p.fill(`${ROW}:has(td.code:text('99213')) input.svc`, "7");
+await p.press(`${ROW}:has(td.code:text('99213')) input.svc`, "Enter");
 await p.waitForFunction((t) => document.querySelector("#st-root .total-big").textContent !== t, t0, { timeout: 250 });
 assert.match(new URL(p.url()).searchParams.get("l"), /^99213:O:7,99214:O:200,27447:F:5,93306:O:10$/);
-await p.focus("#st-root tr[data-k^=line-]:has(td.code:text('27447')) button.x");
+await p.focus(`${ROW}:has(td.code:text('27447')) button.x`);
 await p.keyboard.press("Enter");
 assert.deepEqual(await codes(), ["99213", "99214", "93306"]);
-assert.equal(await p.inputValue("#st-root tr[data-k^=line-]:has(td.code:text('99213')) input.svc"), "7");
+assert.equal(await p.inputValue(`${ROW}:has(td.code:text('99213')) input.svc`), "7");
 assert.match(new URL(p.url()).searchParams.get("l"), /^99213:O:7,99214:O:200,93306:O:10$/);
 
 // 11. a mouse press that never ends (mousedown on a native <select>, no mouseup) doesn't hold back a keyboard edit
@@ -131,8 +132,8 @@ const sb = await p.locator("#st-spec").boundingBox();
 await p.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
 await p.mouse.down();
 const t1 = await p.textContent("#st-root .total-big");
-await p.fill("#st-root tr[data-k^=line-]:has(td.code:text('99214')) input.svc", "50");
-await p.press("#st-root tr[data-k^=line-]:has(td.code:text('99214')) input.svc", "Enter");
+await p.fill(`${ROW}:has(td.code:text('99214')) input.svc`, "50");
+await p.press(`${ROW}:has(td.code:text('99214')) input.svc`, "Enter");
 await p.waitForFunction((t) => document.querySelector("#st-root .total-big").textContent !== t, t1, { timeout: 250 });
 assert.match(new URL(p.url()).searchParams.get("l"), /^99213:O:7,99214:O:50,93306:O:10$/);
 await p.mouse.up();
@@ -141,7 +142,6 @@ await p.mouse.up();
 // between the button's mousedown and mouseup; the click must still land. The pause stands in for a real press.
 await p.goto(`${url}?s=FAMILY%20PRACTICE`, { waitUntil: "networkidle" });
 await p.waitForSelector("#st-root [data-act='more']");
-const ROW = "#st-root tr[data-k^=line-]";
 let typed = 10;
 async function editThenPress(target) {
   const box = p.locator(`${ROW} >> nth=0 >> input.svc`);

@@ -187,7 +187,7 @@ async function loadNpi(npi, { scroll = true, quiet = false } = {}) {
 }
 
 /* URL state: ?npi=…[&s=…&z=…&l=…] (an NPI statement's changes from its record) or ?s=<specialty>&z=<zip>&qp=1&l=code:pos:n,… */
-const linesParam = () => st.lines.map((l) => `${l.mod ? `${l.hcpcs}-${l.mod}` : l.hcpcs}:${l.pos}:${Math.round(l.services * 10) / 10}`).join(",");
+const linesParam = () => st.lines.map((l) => `${l.mod ? `${l.hcpcs}-${l.mod}` : l.hcpcs}:${l.pos}:${svcValue(l.services)}`).join(",");
 function parseLines(l) {
   return l.split(",").slice(0, 400).map((t) => {
     const [code, pos, n] = t.split(":");

@@ -143,7 +143,7 @@ export function statement(lines, ctx) {
   const adj = { mod25: { y26: 0, y27: 0 } };
   ctx = { ...ctx, emWork27: emWork27(ctx.table, lines) };
   const off = [];
-  for (const [idx, line] of lines.entries()) {
+  for (const line of lines) {
     const p = {};
     let ok = true;
     for (const k of Object.keys(S)) {
@@ -157,7 +157,7 @@ export function statement(lines, ctx) {
       if (p[k].adj) totals[k] += p[k].adj.mod25;
     }
     if (p.full.adj) adj.mod25.y27 += p.full.adj.mod25;
-    rows.push({ line, idx, y26: p.base.amount, y27: p.full.amount, how: p.full.how || p.base.how });
+    rows.push({ line, y26: p.base.amount, y27: p.full.amount, how: p.full.how || p.base.how });
   }
   const pct = (a, b) => (b ? a / b - 1 : 0);
   return {

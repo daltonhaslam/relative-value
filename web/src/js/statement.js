@@ -166,6 +166,7 @@ function morphChildren(live, next) {
     return;
   }
   const have = [...live.children];
+  // Unkeyed parts (cells, the table, the foot) have a fixed shape; if it ever differs, take the new one whole.
   if (have.length !== want.length) { live.replaceChildren(...next.childNodes); return; }
   have.forEach((c, i) => morph(c, want[i]));
 }
@@ -176,4 +177,5 @@ export function placeStatement(root, html, { fresh = false } = {}) {
   if (fresh || !live) { root.innerHTML = html; return; }
   tpl.innerHTML = html;
   morph(live, tpl.content.firstElementChild);
+  tpl.content.replaceChildren(); // don't hold the unused copy until the next draw
 }
