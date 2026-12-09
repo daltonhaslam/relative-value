@@ -23,6 +23,10 @@ function pctClass(v, nat) {
   return `q${i + 1}`; // q1 = better than national, q6 = 1.5+ points worse
 }
 
+/* One locality's figures, as both the hover tip and the locality table show them. */
+const LOC_COLS = ["2026", "2027", "Change", "Work GPCI"];
+const locCells = (v, l) => [...(v ? [usd(v.a), usd(v.b), pctFmt(v.pct)] : ["—", "—", "—"]), `${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}`];
+
 export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   const root = document.getElementById("map-root");
   const scale = document.getElementById("map-scale");
@@ -86,10 +90,8 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   function fillTable() {
     if (!tableBox.open || !cache || tableCode === cache.code) return;
     tableCode = cache.code;
-    tableEl.innerHTML = `<table class="lines"><caption class="sr">${esc(codeSel.selectedOptions[0].textContent)}, by payment locality</caption><thead><tr><th>Locality</th><th class="n">2026</th><th class="n">2027</th><th class="n">Change</th><th class="n">Work GPCI</th></tr></thead><tbody>${locRows.map(([k, l]) => {
-      const v = vals[k];
-      return `<tr><td>${esc(l.name)}, ${esc(l.state)}</td><td class="n v">${v ? usd(v.a) : "—"}</td><td class="n v">${v ? usd(v.b) : "—"}</td><td class="n v">${v ? pctFmt(v.pct) : "—"}</td><td class="n v">${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}</td></tr>`;
-    }).join("")}</tbody></table>`;
+    tableEl.innerHTML = `<table class="lines"><caption class="sr">${esc(codeSel.selectedOptions[0].textContent)}, by payment locality</caption><thead><tr><th>Locality</th>${LOC_COLS.map((c) => `<th class="n">${c}</th>`).join("")}</tr></thead><tbody>${locRows.map(([k, l]) =>
+      `<tr><td>${esc(l.name)}, ${esc(l.state)}</td>${locCells(vals[k], l).map((c) => `<td class="n v">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
 
   // The reader's own locality in words: the map's values are otherwise only in the hover tip and the table.
@@ -145,10 +147,8 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
       const l = boot.localities[p.dataset.l];
       const v = vals[p.dataset.l];
       if (!l || !v) return hideTip();
-      showTip(`<b>${esc(p.dataset.n)}</b><br><span class="muted">${esc(l.name)}, ${esc(l.state)} locality</span><table>
-        <tr><td>2026</td><td>${usd(v.a)}</td></tr><tr><td>2027</td><td>${usd(v.b)}</td></tr>
-        <tr><td>Change</td><td>${pctFmt(v.pct)}</td></tr>
-        <tr><td>Work GPCI</td><td>${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}</td></tr></table>`, e);
+      const cells = locCells(v, l);
+      showTip(`<b>${esc(p.dataset.n)}</b><br><span class="muted">${esc(l.name)}, ${esc(l.state)} locality</span><table>${LOC_COLS.map((c, i) => `<tr><td>${c}</td><td>${cells[i]}</td></tr>`).join("")}</table>`, e);
     });
     svg.addEventListener("mouseleave", hideTip);
   }
