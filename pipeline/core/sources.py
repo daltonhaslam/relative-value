@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 P27 = RAW / "pfs27" / "x"
 R26 = RAW / "rvu26d" / "x"
+R27 = RAW / "rvu27a" / "x"
+ADDENDA = P27 / "cy-2027-pfs-final-rule-addenda-updated-12-08-2026"  # CMS republished the addenda 12/08/2026
 
 # Conversion factors. CY2026: RVU26D README / CY2026 final rule. CY2027: CMS-1848-F Tables D-B1..B4 (PI p. 1972).
 CF = {
@@ -21,8 +23,10 @@ ANES_CF = {
     2027: {"nonqp": 20.1056, "qp": 20.3068},
 }
 PAYABLE = {"A", "R", "T"}  # PFS status indicators with RVU-based payment
-B1_WORK_UPLIFT = 0.16  # Mod B1/B2 adjusted RVU file footnote: B1 +16% work RVU, B2 +32%
-B2_WORK_UPLIFT = 0.32
+# Mod B1/B2: the final rule and CMS's B1/B2 file (updated 12/08/2026): "Mod B1 increases the total RVU by 16%,
+# Mod B2 increases the total RVU by 32%" (the 10/22 file said work RVU; CMS corrected it).
+B1_UPLIFT = 0.16
+B2_UPLIFT = 0.32
 B1_BASE_CODES = [
     "99202", "99203", "99204", "99205", "99211", "99212", "99213", "99214", "99215",
     "99341", "99342", "99344", "99345", "99347", "99348", "99349", "99350",
@@ -50,7 +54,7 @@ def rvu2026() -> pd.DataFrame:
 
 
 def rvu2027() -> pd.DataFrame:
-    f = P27 / "cy-2027-pfs-final-rule-addenda" / "Addendum B Relative Value Units and Related Information CY 2027 CMS 1848-F.xlsx"
+    f = ADDENDA / "Addendum B Relative Value Units and Related Information CY 2027 CMS 1848-F_120826.xlsx"
     df = pd.read_excel(f, header=1, dtype=str)
     df.columns = ["hcpcs", "mod", "status", "notused", "desc", "work", "pe_nf", "pe_f", "mp", "tot_nf", "tot_f", "glob"]
     df = df[df["status"].notna() & df["hcpcs"].notna()].copy()
@@ -87,18 +91,30 @@ def gpci2026():
 
 
 def gpci2027():
-    return _gpci(P27 / "cy-2027-pfs-final-rule-addenda" / "Addendum E Geographic Practice Cost Indices (GPCIs) CY2027 CMS 1848-F_508.csv", 2027)
+    return _gpci(ADDENDA / "Addendum E Geographic Practice Cost Indices (GPCIs) CY2027 CMS 1848-F_508.csv", 2027)
 
 
-def anes2026():
-    df = pd.read_csv(R26 / "ANES2026.csv", dtype=str, encoding="latin1")
+def _anes(path):
+    df = pd.read_csv(path, dtype=str, encoding="latin1")
     df = df.iloc[:, :5]
-    df.columns = ["mac", "loc", "name", "qp", "nonqp"]
+    # Column order differs by year (ANES2026: QP first; ANES2027: non-QP first): read it from the header.
+    cf_cols = ["nonqp" if "non-qualifying" in c.lower() else "qp" for c in df.columns[3:5]]
+    assert sorted(cf_cols) == ["nonqp", "qp"], f"{path.name}: unexpected header {list(df.columns)}"
+    df.columns = ["mac", "loc", "name", *cf_cols]
     df = df[df["mac"].str.strip().str.fullmatch(r"\d{5}", na=False)].copy()
     df["key"] = df["mac"].str.strip() + "-" + df["loc"].str.strip()
     df["qp"] = _num(df["qp"])
     df["nonqp"] = _num(df["nonqp"])
     return df[["key", "qp", "nonqp"]]
+
+
+def anes2026():
+    return _anes(R26 / "ANES2026.csv")
+
+
+def anes2027():
+    """RVU27A (January 2027 release, updated 12/08/2026): final-rule 2027 locality anesthesia CFs."""
+    return _anes(R27 / "ANES2027.csv")
 
 
 def impact_table():

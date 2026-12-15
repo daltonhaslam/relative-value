@@ -32,9 +32,9 @@ export function price(table, key, { rvuYear, gpci = NATIONAL, cfYear = rvuYear, 
   return (v.w * gpci[0] + v.pe * gpci[1] + v.mp * gpci[2]) * table.cf[cfYear][cfKind];
 }
 
-/** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend. */
-function anesCf(table, weights, gpci, year, cfKind = "nonqp") {
-  const [a, b, c] = weights;
+/** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend for the GPCI year. */
+function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {
+  const [a, b, c] = weights[gpciYear];
   return table.anesCf[year][cfKind] * (a * gpci[0] + b * gpci[1] + c * gpci[2]);
 }
 
@@ -75,18 +75,19 @@ function priceLineAt(line, s, ctx) {
     // Base and time units aren't in CMS's public file: move the line's average allowed amount
     // by the change in this locality's anesthesia conversion factor.
     if (line.avgAllowed == null) return null;
-    const base = anesCf(table, ctx.anesWeights, loc.g26, 2026, cfKind);
-    const now = anesCf(table, ctx.anesWeights, gpci, s.cfYear, cfKind);
+    const base = anesCf(table, ctx.anesWeights, loc.g26, 2026, 2026, cfKind);
+    const now = anesCf(table, ctx.anesWeights, gpci, s.gpciYear, s.cfYear, cfKind);
     return { amount: line.services * line.avgAllowed * (now / base), how: "anesthesia" };
   }
 
   if (line.hcpcs === "G2211" && s.rvuYear === 2027) {
-    // G2211 ends in 2027. The same visits carry modifier B1 instead: 16% of the visit's work RVUs
-    // (B2, 32%, for Shared Savings Program ACO and LEAD participants). Same visits, same count.
+    // G2211 ends in 2027. The same visits carry modifier B1 instead: 16% of the visit's total RVUs
+    // (B2, 32%, for Shared Savings Program ACO and LEAD participants; final rule, CMS's B1/B2 file updated
+    // 12/08/2026). The visit is the statement's own office/home visit mix, priced in the G2211 line's setting.
     const uplift = ctx.aco ? table.b1.b2 : table.b1.b1;
-    const work = ctx.emWork27 ?? table.codes["99214"][4];
-    const amt = uplift * work * gpci[0] * table.cf[s.cfYear][cfKind] * share;
-    return { amount: line.services * amt, how: ctx.aco ? "b2" : "b1" };
+    let visit = 0;
+    for (const [k, w] of ctx.emMix27 ?? [["99214", 1]]) visit += w * (price(table, k, { rvuYear: 2027, gpci, cfYear: s.cfYear, pos: line.pos, cfKind }) ?? 0);
+    return { amount: line.services * uplift * visit * share, how: ctx.aco ? "b2" : "b1" };
   }
 
   let unit = price(table, key, { rvuYear: s.rvuYear, gpci, cfYear: s.cfYear, pos: line.pos, cfKind });
@@ -111,17 +112,16 @@ function priceLineAt(line, s, ctx) {
   return out;
 }
 
-/** Services-weighted 2027 work RVU of the office and home visits on a statement (prices B1 for G2211). */
-function emWork27(table, lines) {
-  let n = 0;
-  let w = 0;
+/** The statement's 2027 office and home visit mix, [[code, share of visits], …], for pricing B1 on G2211 lines. */
+function emMix27(table, lines) {
+  const n = new Map();
+  let total = 0;
   for (const l of lines) {
-    const r = table.codes[l.hcpcs];
-    if (!table.b1.codes.includes(l.hcpcs) || !r || r[4] == null) continue;
-    n += l.services;
-    w += l.services * r[4];
+    if (!table.b1.codes.includes(l.hcpcs) || table.codes[l.hcpcs]?.[4] == null || !(l.services > 0)) continue;
+    n.set(l.hcpcs, (n.get(l.hcpcs) ?? 0) + l.services);
+    total += l.services;
   }
-  return n ? w / n : null;
+  return total ? [...n].map(([k, v]) => [k, v / total]) : null;
 }
 
 /** Statement lines from a specialty preset: [[code, pos, services], …] with code "HCPCS" or "HCPCS-MOD". */
@@ -165,7 +165,7 @@ export function statement(lines, ctx) {
   const keys = Object.keys(S).filter((k) => k !== "stop" || ctx.stopgap);
   const totals = Object.fromEntries(keys.map((k) => [k, 0]));
   const adj = { mod25: { y26: 0, y27: 0 } };
-  ctx = { ...ctx, emWork27: emWork27(ctx.table, lines) };
+  ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
   const off = [];
   for (const line of lines) {
     const p = {};

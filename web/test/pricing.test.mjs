@@ -12,8 +12,13 @@ const cms = readFileSync(new URL("data/raw/pfs27/x/cy-2027-pfs-final-rule-impact
 const money = (s) => (s && s.includes("$") ? Number(s.replace(/[$,"\s]/g, "")) : null);
 const rows = cms.split(/\r?\n/).map((l) => l.split("\t")).filter((p) => /^[0-9A-Z]\d{3}[0-9A-Z]$/.test(p[0]));
 
+// CMS revised these RVUs in its 12/08/2026 Addendum B but didn't reissue the selected-procedures table:
+// the expected value is the corrected file's price (checked against RVU27A, 12/08/2026).
+const REVISED = { "33533 F27": 1714.96 };
+
 test("selected procedures match CMS to the cent", () => {
   let n = 0;
+  const bad = [];
   for (const p of rows) {
     const key = codeKey(p[0].trim(), p[1].trim());
     const want = { F26: money(p[3]), F27: money(p[4]), O26: money(p[6]), O27: money(p[7]) };
@@ -21,10 +26,12 @@ test("selected procedures match CMS to the cent", () => {
       if (v == null) continue;
       const got = price(table, key, { rvuYear: Number("20" + k.slice(1)), pos: k[0] });
       assert.ok(got != null, `${key} ${k} missing`);
-      assert.ok(Math.abs(got - v) <= 0.011, `${key} ${k}: got ${got.toFixed(2)} want ${v}`);
+      const want = REVISED[`${key} ${k}`] ?? v;
+      if (Math.abs(got - want) > 0.011) bad.push(`${key} ${k}: got ${got.toFixed(2)} want ${want}`);
       n++;
     }
   }
+  assert.deepEqual(bad, []);
   assert.ok(n > 60, `only ${n} comparisons`);
 });
 
@@ -52,7 +59,11 @@ test("G2211 becomes modifier B1 on the same visits, and lines off the fee schedu
   ], ctx);
   const g = s.rows.find((r) => r.line.hcpcs === "G2211");
   assert.equal(g.how, "b1");
-  assert.ok(Math.abs(g.y27 - 100 * 0.16 * table.codes["99214"][4] * table.cf[2027].nonqp) < 1e-6);
+  // 16% of the visit's TOTAL RVUs (final rule; CMS's B1/B2 file updated 12/08/2026), in the G2211 line's setting
+  const r = table.codes["99214"];
+  assert.ok(Math.abs(g.y27 - 100 * 0.16 * (r[4] + r[5] + r[7]) * table.cf[2027].nonqp) < 1e-6);
+  const gF = statement([{ hcpcs: "99214", mod: "", pos: "O", services: 100 }, { hcpcs: "G2211", mod: "", pos: "F", services: 100 }], ctx).rows[1];
+  assert.ok(Math.abs(gF.y27 - 100 * 0.16 * (r[4] + r[6] + r[7]) * table.cf[2027].nonqp) < 1e-6, "facility B1 uses facility PE");
   const b2 = statement([{ hcpcs: "99214", mod: "", pos: "O", services: 100 }, { hcpcs: "G2211", mod: "", pos: "O", services: 100 }], { ...ctx, aco: true });
   assert.ok(Math.abs(b2.rows[1].y27 - 2 * g.y27) < 1e-6, "B2 is twice B1");
   assert.equal(s.off.length, 1);
