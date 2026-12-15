@@ -165,7 +165,7 @@ export function statement(lines, ctx) {
   const keys = Object.keys(S).filter((k) => k !== "stop" || ctx.stopgap);
   const totals = Object.fromEntries(keys.map((k) => [k, 0]));
   const adj = { mod25: { y26: 0, y27: 0 } };
-  ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
+  if (lines.some((l) => l.hcpcs === "G2211")) ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
   const off = [];
   for (const line of lines) {
     const p = {};

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { price, statement, codeKey } from "../src/js/pricing.js";
+import { price, statement, codeKey, floored } from "../src/js/pricing.js";
 
 const root = new URL("../../", import.meta.url);
 const table = JSON.parse(readFileSync(new URL("docs/data/codes.json", root)));
@@ -26,7 +26,9 @@ test("selected procedures match CMS to the cent", () => {
       if (v == null) continue;
       const got = price(table, key, { rvuYear: Number("20" + k.slice(1)), pos: k[0] });
       assert.ok(got != null, `${key} ${k} missing`);
-      const want = REVISED[`${key} ${k}`] ?? v;
+      const revised = REVISED[`${key} ${k}`];
+      if (revised != null && Math.abs(got - v) <= 0.011) bad.push(`${key} ${k}: matches CMS's table again; drop it from REVISED`);
+      const want = revised ?? v;
       if (Math.abs(got - want) > 0.011) bad.push(`${key} ${k}: got ${got.toFixed(2)} want ${want}`);
       n++;
     }
@@ -104,7 +106,7 @@ test("stopgap: Jan-Mar prices are the 2027 prices raised by the bump, with the 1
     // Alabama's 2027 work GPCI is below 1.0: the floor adds to the bump.
     const al = locs.localities["10112-00"];
     const b = statement(lines, { table, loc: al, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
-    const kept = statement(lines, { table, loc: { g26: al.g26, g27: [1, al.g27[1], al.g27[2]] }, anesWeights: locs.anesWeights, cfKind });
+    const kept = statement(lines, { table, loc: { g26: al.g26, g27: floored(al.g27) }, anesWeights: locs.anesWeights, cfKind });
     assert.ok(Math.abs(b.totals.stop - kept.totals.full * k) < 1e-6, `${cfKind}: floor and bump`);
     assert.ok(b.totals.stop / b.totals.full > k);
   }

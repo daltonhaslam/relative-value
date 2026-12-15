@@ -65,10 +65,14 @@ def build_codes():
     }
 
 
+ANES_INPUTS = {2026: (gpci2026, anes2026), 2027: (gpci2027, anes2027)}
+
+
 def anes_weights(year):
     """Fit CMS's anesthesia locality CF = national CF x (a*wGPCI + b*peGPCI + c*mpGPCI) on that year's CMS file."""
-    gp, an, yy = (gpci2026(), anes2026(), "26") if year == 2026 else (gpci2027(), anes2027(), "27")
-    g = gp.merge(an, on="key")
+    load_gpci, load_anes = ANES_INPUTS[year]
+    gp, yy = load_gpci(), year % 100
+    g = gp.merge(load_anes(), on="key")
     assert len(g) == len(gp), f"ANES{year} doesn't cover every locality"
     X = g[[f"w{yy}", f"pe{yy}", f"mp{yy}"]].to_numpy()
     y = (g["nonqp"] / ANES_CF[year]["nonqp"]).to_numpy()
@@ -79,7 +83,7 @@ def anes_weights(year):
 
 def build_localities():
     g = gpci2026().merge(gpci2027()[["key", "w27", "pe27", "mp27"]], on="key", how="outer")
-    fits = {y: anes_weights(y) for y in (2026, 2027)}
+    fits = {y: anes_weights(y) for y in ANES_INPUTS}
     for y, (_, resid) in fits.items():
         assert resid < 0.011, f"anesthesia locality fit residual {y}: {resid}"
     locs = {}
