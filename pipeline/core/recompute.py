@@ -2,7 +2,7 @@
 
 2026 side: CY2025 utilization (discount-adjusted MTUs) x CY2026 RVUs (RVU26D), plus an estimate of
 G2211 add-on dollars (G2211 rows are not in the 2027-crosswalked file because the code is replaced by
-modifiers B1/B2). G2211 volume is backed out of CMS's own B1/B2 adjustment factor, assuming B1 (+16% work).
+modifiers B1/B2). G2211 volume is backed out of CMS's own B1/B2 adjustment factor, with B1 at +16% of the visit's total RVUs (final rule; CMS's B1/B2 file updated 12/08/2026).
 2027 side: FR-adjusted MTUs (which carry CMS's mod-25 and B1/B2 factors) x CY2027 RVUs (Addendum B).
 Anesthesia (00100-01999) is excluded, as in CMS's practitioner file; it moves with the anesthesia CF.
 """

@@ -16,7 +16,7 @@ Retrieved 2026-11-05. File: `history.csv` (36 rows). Raw downloads: `data/raw/hi
 ## Chart guidance
 - **1992-1997:** one CF per year only in 1992. Use the series in `cf`: 1992 single CF; 1993 nonsurgical (31.25); 1994-1997 primary care. Rationale: BBA 1997 built the 1998 single CF from the 1997 primary-care CF, so primary care is the lineage into the single-CF era (1997 primary 35.7671 -> 1998 36.6873). Surgical CFs were 3-15% higher (e.g., 1997: 40.9603) and other-nonsurgical lower (33.8454). Footnote the split; the break at 1998 is a definition change, not a payment change.
 - **Anesthesia** has its own CF throughout and is excluded.
-- **2026-2027:** plot non-QP in `cf`; QP in `cf_qp` is a separate (higher) line. 2027 is the finalized, not-yet-effective CF.
+- **2026-2027:** plot non-QP in `cf`; QP in `cf_qp` is a separate (higher) line. 2027 is the finalized, not-yet-effective CF. The site's build replaces the 2027 point with the day-weighted average of the Jan-Mar stopgap rate and this CF (`web/build.mjs`, from `pipeline/core/stopgap.json`), so the chart's 2027 value is not this CSV's.
 - **Real dollars:** deflate with `cpi_u_annual_avg` to a chosen base year. For 2026 the BLS annual average does not exist yet; Jan-Sep 2026 monthly mean is 332.243 (computed from BLS monthly values) if a provisional point is wanted. 2027 has no CPI.
 
 ## Sources

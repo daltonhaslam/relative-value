@@ -19,6 +19,7 @@ const REVISED = { "33533 F27": 1714.96 };
 test("selected procedures match CMS to the cent", () => {
   let n = 0;
   const bad = [];
+  const hit = new Set();
   for (const p of rows) {
     const key = codeKey(p[0].trim(), p[1].trim());
     const want = { F26: money(p[3]), F27: money(p[4]), O26: money(p[6]), O27: money(p[7]) };
@@ -27,6 +28,7 @@ test("selected procedures match CMS to the cent", () => {
       const got = price(table, key, { rvuYear: Number("20" + k.slice(1)), pos: k[0] });
       assert.ok(got != null, `${key} ${k} missing`);
       const revised = REVISED[`${key} ${k}`];
+      if (revised != null) hit.add(`${key} ${k}`);
       if (revised != null && Math.abs(got - v) <= 0.011) bad.push(`${key} ${k}: matches CMS's table again; drop it from REVISED`);
       const want = revised ?? v;
       if (Math.abs(got - want) > 0.011) bad.push(`${key} ${k}: got ${got.toFixed(2)} want ${want}`);
@@ -34,6 +36,7 @@ test("selected procedures match CMS to the cent", () => {
     }
   }
   assert.deepEqual(bad, []);
+  assert.deepEqual(Object.keys(REVISED).filter((k) => !hit.has(k)), [], "REVISED names a row CMS's table no longer has");
   assert.ok(n > 60, `only ${n} comparisons`);
 });
 
