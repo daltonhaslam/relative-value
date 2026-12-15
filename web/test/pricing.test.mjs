@@ -74,3 +74,31 @@ test("facility NA is paid at non-facility PE in both years; office keeps 2026's 
   assert.equal(groupShare("FAMILY PRACTICE"), 1);
   assert.equal(feeShare("Registered Dietitian or Nutrition Professional"), 0.85);
 });
+
+test("stopgap: Jan-Mar prices are the 2027 prices raised by the bump, with the 1.0 work floor kept", () => {
+  const sg = JSON.parse(readFileSync(new URL("pipeline/core/stopgap.json", root)));
+  const lines = [
+    { hcpcs: "99214", mod: "", pos: "O", services: 1000 },
+    { hcpcs: "27447", mod: "", pos: "F", services: 50 },
+    { hcpcs: "G2211", mod: "", pos: "O", services: 300 },
+    { hcpcs: "00142", mod: "", pos: "F", services: 20, avgAllowed: 400 },
+  ];
+  for (const cfKind of ["nonqp", "qp"]) {
+    const k = 1 + sg.bump[cfKind];
+    // A locality at or above the floor in 2027: exactly the bump.
+    const hi = locs.localities["01182-18"] || Object.values(locs.localities).find((l) => l.g27[0] >= 1);
+    const a = statement(lines, { table, loc: hi, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
+    assert.ok(hi.g27[0] >= 1);
+    assert.ok(Math.abs(a.totals.stop / a.totals.full - k) < 1e-12, `${cfKind}: bump only`);
+    // Alabama's 2027 work GPCI is below 1.0: the floor adds to the bump.
+    const al = locs.localities["10112-00"];
+    const b = statement(lines, { table, loc: al, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
+    const kept = statement(lines, { table, loc: { g26: al.g26, g27: [1, al.g27[1], al.g27[2]] }, anesWeights: locs.anesWeights, cfKind });
+    assert.ok(Math.abs(b.totals.stop - kept.totals.full * k) < 1e-6, `${cfKind}: floor and bump`);
+    assert.ok(b.totals.stop / b.totals.full > k);
+  }
+  // Without ctx.stopgap nothing changes.
+  const plain = statement(lines, { table, loc: locs.localities["10112-00"], anesWeights: locs.anesWeights, cfKind: "nonqp" });
+  assert.equal(plain.totals.stop, undefined);
+  assert.equal(plain.pctStop, null);
+});

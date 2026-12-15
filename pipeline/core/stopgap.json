@@ -1,0 +1,14 @@
+{
+  "_note": "The one place the stopgap's figures live. build.mjs, the page and pipeline/stats/specialty_effects.mjs read it. Enacted text checked against these figures 2026-12-15 (P&P-Planning research/2026-12-15-stopgap-text). When the public law number is posted, set \"law\" to it (e.g. \"Pub. L. 119-XXX\") and rebuild.",
+  "act": "Further Continuing Appropriations, Legislative Branch, Military Construction and Veterans Affairs, and Extensions Act, 2027",
+  "bill": "H.R. 1520",
+  "law": "signed 12/12/2026",
+  "text": "H.R. 1520 (119th Congress), enrolled bill, signed December 12, 2026",
+  "url": "https://www.congress.gov/bill/119th-congress/house-bill/1520/text/enr",
+  "bumpSection": "Div. D §304",
+  "floorSection": "Div. D §301",
+  "from": "2027-01-01",
+  "until": "2027-04-01",
+  "bump": { "nonqp": 0.02365, "qp": 0.01864 },
+  "workFloorUntil": "2027-04-01"
+}

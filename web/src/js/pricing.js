@@ -46,8 +46,28 @@ function anesCf(table, weights, gpci, year, cfKind = "nonqp") {
  * ctx:  { table, loc: {g26, g27}, anesWeights, cfKind, m25, aco, share }  (m25: CMS factors for one specialty)
  */
 function priceLine(line, s, ctx) {
+  const out = priceLineAt(line, s, ctx);
+  // The stopgap raises every fee schedule amount by one percentage (SSA §1848(t)), modifier-25 reduction included.
+  const k = s.stopgap ? 1 + ctx.stopgap.bump[ctx.cfKind] : 1;
+  if (!out || k === 1) return out;
+  return { ...out, amount: out.amount * k, adj: out.adj && { mod25: out.adj.mod25 * k } };
+}
+
+/** 2027 GPCIs with the 1.0 work floor kept (SSA §1848(e)(1)(E), extended by the stopgap). */
+export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
+
+/** One service's stopgap price at a locality's 2027 GPCIs: the 2027 price raised by the bump, work floor kept. */
+export function stopPrice(table, key, { gpci, pos, cfKind = "nonqp", stopgap }) {
+  const p = price(table, key, { rvuYear: 2027, gpci: floored(gpci), pos, cfKind });
+  return p == null ? null : p * (1 + stopgap.bump[cfKind]);
+}
+
+/** A full-year figure: the stopgap's share of the year (w) at its value, the rest at the final rule's. */
+export const yearBlend = (w, stop, full) => w * stop + (1 - w) * full;
+
+function priceLineAt(line, s, ctx) {
   const { table, loc, cfKind } = ctx;
-  const gpci = s.gpciYear === 2026 ? loc.g26 : loc.g27;
+  const gpci = s.gpciYear === 2026 ? loc.g26 : s.stopgap ? floored(loc.g27) : loc.g27;
   const key = codeKey(line.hcpcs, line.mod);
   const share = ctx.share ?? 1; // statutory share of the fee schedule (NP/PA 85%, LCSW and counselors 75%)
 
@@ -131,6 +151,9 @@ const S = {
   cf: { rvuYear: 2026, gpciYear: 2026, cfYear: 2027 },
   rvu: { rvuYear: 2027, gpciYear: 2026, cfYear: 2027 },
   full: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027 },
+  // Jan-Mar 2027 under the stopgap (ctx.stopgap: { bump: { nonqp, qp } }): 2027 rates raised by the bump,
+  // with the work GPCI floor kept. Only priced when ctx.stopgap is set; "full" stays the final-rule rate.
+  stop: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027, stopgap: true },
 };
 
 /**
@@ -139,20 +162,21 @@ const S = {
  */
 export function statement(lines, ctx) {
   const rows = [];
-  const totals = { base: 0, cf: 0, rvu: 0, full: 0 };
+  const keys = Object.keys(S).filter((k) => k !== "stop" || ctx.stopgap);
+  const totals = Object.fromEntries(keys.map((k) => [k, 0]));
   const adj = { mod25: { y26: 0, y27: 0 } };
   ctx = { ...ctx, emWork27: emWork27(ctx.table, lines) };
   const off = [];
   for (const line of lines) {
     const p = {};
     let ok = true;
-    for (const k of Object.keys(S)) {
+    for (const k of keys) {
       const r = priceLine(line, S[k], ctx);
       if (!r) { ok = false; break; }
       p[k] = r;
     }
     if (!ok) { off.push(line); continue; }
-    for (const k of Object.keys(S)) {
+    for (const k of keys) {
       totals[k] += p[k].amount;
       if (p[k].adj) totals[k] += p[k].adj.mod25;
     }
@@ -164,6 +188,7 @@ export function statement(lines, ctx) {
     rows, off, totals, adj,
     change: totals.full - totals.base,
     pct: pct(totals.full, totals.base),
+    pctStop: ctx.stopgap ? pct(totals.stop, totals.base) : null,
     effects: {
       cf: totals.cf - totals.base,
       rvu: totals.rvu - totals.cf,
