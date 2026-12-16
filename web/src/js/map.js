@@ -1,7 +1,7 @@
 // County map: every county takes its Medicare payment locality's rate for one service.
 // Geometry is us-atlas counties-albers-10m (already projected to 975x610), so paths are planar.
 import { feature } from "topojson-client";
-import { price } from "./pricing.js";
+import { price, stopPrice } from "./pricing.js";
 import { esc, pctFmt, usd } from "./charts.js";
 import { load } from "./data.js";
 
@@ -24,8 +24,8 @@ function pctClass(v, nat) {
 }
 
 /* One locality's figures, as both the hover tip and the locality table show them. */
-const LOC_COLS = ["2026", "2027", "Change", "Work GPCI"];
-const locCells = (v, l) => [...(v ? [usd(v.a), usd(v.b), pctFmt(v.pct)] : ["—", "—", "—"]), `${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}`];
+const locCols = (sg) => ["2026", `${esc(sg.short)} 2027, with the stopgap`, `2027, from ${esc(sg.after)}`, `Change, from ${esc(sg.after)}`, "Work GPCI"];
+const locCells = (v, l) => [...(v ? [usd(v.a), `${usd(v.q)} (${pctFmt(v.q / v.a - 1)})`, usd(v.b), pctFmt(v.pct)] : ["—", "—", "—", "—"]), `${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}`];
 
 export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   const root = document.getElementById("map-root");
@@ -41,6 +41,8 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   let youLoc = null;
   let tableCode = null; // the service the locality table was last built for
   const tableBox = tableEl.closest("details");
+  const sg = boot.stopgap;
+  const LOC_COLS = locCols(sg);
   const locRows = Object.entries(boot.localities).sort(([, a], [, b]) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name));
 
   function stats() {
@@ -51,7 +53,8 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
     for (const [k, l] of Object.entries(boot.localities)) {
       const a = price(table, key, { rvuYear: 2026, gpci: l.g26, pos });
       const b = price(table, key, { rvuYear: 2027, gpci: l.g27, pos });
-      vals[k] = a && b ? { a, b, pct: b / a - 1 } : null;
+      // q: Jan-Mar under the stopgap (its increase, with the work floor kept). The map itself shows b, the final rule.
+      vals[k] = a && b ? { a, b, pct: b / a - 1, q: stopPrice(table, key, { gpci: l.g27, pos, stopgap: sg }) } : null;
     }
     const usdVals = Object.values(vals).filter(Boolean).map((v) => v.b).sort((x, y) => x - y);
     const q = (p) => usdVals[Math.min(usdVals.length - 1, Math.floor(p * usdVals.length))];
@@ -100,7 +103,7 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
     const v = vals[youLoc];
     youEl.textContent = !cache.priced ? "" // the scale says there is no price
       : !l ? "Enter a practice ZIP code in the statement above to see your own locality's rates here."
-      : v ? `Your locality, ${l.name}, ${l.state}: ${usd(v.a)} in 2026, ${usd(v.b)} in 2027 (${pctFmt(v.pct)}). National change: ${pctFmt(cache.nat)}.`
+      : v ? `Your locality, ${l.name}, ${l.state}: ${usd(v.a)} in 2026; ${usd(v.q)} in ${sg.short} 2027 with the stopgap (${pctFmt(v.q / v.a - 1)}); ${usd(v.b)} from ${sg.after} (${pctFmt(v.pct)}). National change from ${sg.after}: ${pctFmt(cache.nat)}.`
       : `CMS publishes no price for this service in your locality, ${l.name}, ${l.state}.`;
   }
 

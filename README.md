@@ -7,6 +7,7 @@ Every specialty's raise or cut, why, and a statement that prices any clinician's
 
 - **Every specialty, priced in full.** CMS's specialty impact table counts relative-value changes only. The chart adds the conversion factor (−2.31%) and each specialty's average change in geographic indices, including the end of the 1.0 work GPCI floor.
 - **Your 2027 statement.** Look up a clinician by name or NPI in CMS's public file, or start from a specialty's typical code mix. The same services are priced at 2026 and 2027 rates, split into conversion-factor, relative-value and geographic effects. Every line can be edited: volumes, place of service, codes, ZIP code, QP status, ACO.
+- **The January–March 2027 stopgap** (when enacted): Congress's temporary payment increase and work-floor extension, shown beside the final-rule rates, with full-year figures. Its rates, dates and citation live only in `pipeline/core/stopgap.json`; after changing it, re-run `node pipeline/stats/specialty_effects.mjs`, then the build.
 - **The spread** of practitioner-level changes within a specialty, from CMS's practitioner file.
 - **A county map** of what one service pays, and how much it changes, in every Medicare payment locality.
 - **Why:** the conversion factor build, and the policies that moved relative values (modifier 25, G2211 to B1/B2, the indirect practice cost index, joint replacement, behavioral health, the work floor).
@@ -16,7 +17,7 @@ Every specialty's raise or cut, why, and a statement that prices any clinician's
 
 ```
 python3 -E pipeline/core/build_core.py          # codes, localities, specialties, CMS factors -> docs/data/
-node pipeline/stats/specialty_effects.mjs        # prices every clinician -> pipeline/stats/specialty_effects.json
+node pipeline/stats/specialty_effects.mjs        # prices every clinician (re-run after editing pipeline/core/stopgap.json)
 cd web && npm ci && npm test && npm run build    # -> docs/index.html, vercel.json
 python3 -m http.server 8765 -d ../docs &         # then: npm run e2e
 ```

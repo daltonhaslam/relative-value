@@ -16,7 +16,7 @@ Retrieved 2026-11-05. File: `history.csv` (36 rows). Raw downloads: `data/raw/hi
 ## Chart guidance
 - **1992-1997:** one CF per year only in 1992. Use the series in `cf`: 1992 single CF; 1993 nonsurgical (31.25); 1994-1997 primary care. Rationale: BBA 1997 built the 1998 single CF from the 1997 primary-care CF, so primary care is the lineage into the single-CF era (1997 primary 35.7671 -> 1998 36.6873). Surgical CFs were 3-15% higher (e.g., 1997: 40.9603) and other-nonsurgical lower (33.8454). Footnote the split; the break at 1998 is a definition change, not a payment change.
 - **Anesthesia** has its own CF throughout and is excluded.
-- **2026-2027:** plot non-QP in `cf`; QP in `cf_qp` is a separate (higher) line. 2027 is the finalized, not-yet-effective CF.
+- **2026-2027:** plot non-QP in `cf`; QP in `cf_qp` is a separate (higher) line. 2027 is the finalized, not-yet-effective CF. The site's build replaces the 2027 point with the day-weighted average of the Jan-Mar stopgap rate and this CF (`web/build.mjs`, from `pipeline/core/stopgap.json`), so the chart's 2027 value is not this CSV's.
 - **Real dollars:** deflate with `cpi_u_annual_avg` to a chosen base year. For 2026 the BLS annual average does not exist yet; Jan-Sep 2026 monthly mean is 332.243 (computed from BLS monthly values) if a provisional point is wanted. 2027 has no CPI.
 
 ## Sources
@@ -31,7 +31,7 @@ Retrieved 2026-11-05. File: `history.csv` (36 rows). Raw downloads: `data/raw/hi
 ## Flags and caveats
 1. **1992-1994 are secondary-gov, 2-decimal.** Source is a congressional compendium, not the FR rule. 1992 is 31.00 here; secondary sources say 31.001. To upgrade, pull 56 FR 59502 (1991-11-25), 57 FR 55914 (1992-11-25), 58 FR 63626 (1993-12-02); govinfo FR text begins 1994, so these may need the Library of Congress/HathiTrust scans.
 2. **2010 December:** 36.8729 for Jun 1-Dec 31 is primary only for Jun 1-Nov 30 (75 FR 73170). The Dec 2010 extension (P.L. 111-286) is from the AMA CF history (secondary). Impact on `cf_wtd`: ~1 month.
-3. **2003:** `cf` is Jan 1 (34.5920) but 36.7856 applied Mar 1-Dec 31; `cf_wtd` 36.4310. Chart `cf_wtd`.
+3. **2003:** the 12/31/2002 rule's 34.5920 was effective March 1, 2003 (67 FR 79966) and was replaced the same day by 36.7856 (68 FR 9567), so it never applied; the 2002 CF (36.1992) continued Jan 1-Feb 28. `cf` 36.1992, `cf_wtd` 36.6908. Chart `cf_wtd`. (Corrected 2026-12-15; it was 34.5920 / 36.4310.)
 4. **2013 text typo:** 78 FR 74230 preamble says 34.0320; its table and CMS RVU13AR give 34.0230 (used).
 5. **Retroactive years (2004, 2006, 2007, 2008, 2011-2014, 2021-2023):** the as-published rule CF differs sharply (e.g., 2012: 24.6712 published vs 34.0376 paid). These are the SGR-patch and CAA-bump years; `cf` is what was actually paid. 2015's published April-December SGR cut (28.2239) never took effect. 2021-2023 and 2024 one-year bumps (3.75%, 3.0%, 2.5%, 1.25%/2.93%) expired; each following year's CF dropped. 2026's +2.50% is the same pattern and expires in the 2027 CF.
 6. **`mei_pct` is not the update.** Actual CF changes came from the SGR formula (to 2014), flat 0.5% (2015-2019), 0.0% (2020-2025, MACRA), plus legislative bumps and budget-neutrality adjustments. 2003+ values are post-productivity MEI as CMS reports them; the MEI was rebased in 2004 (2000-based), 2011 (2006-based), 2023 (2017-based, used for MEI reporting, not RVU cost shares). 2027 MEI (2.6%) is an estimate through Q2 2026.

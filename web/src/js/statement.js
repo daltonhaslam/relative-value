@@ -1,5 +1,6 @@
 // The statement: a remittance-style sheet with the same services priced at 2026 and 2027 rates.
 import { esc, pctFmt, usd } from "./charts.js";
+import { yearBlend } from "./pricing.js";
 import { HOW_NOTES } from "./names.js";
 
 const clsPct = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
@@ -34,11 +35,21 @@ function effectRow(name, v, base, scale) {
   return `<span>${name}</span><span class="bar" aria-hidden="true"><i class="${p < 0 ? "neg" : "pos"}" style="${side}"></i></span><span class="v ${clsPct(p)}">${pctFmt(p)}</span>`;
 }
 
+/** The stopgap quarter and the full year, in dollars for this statement's year of services spread evenly. */
+function stopLine(res, sg) {
+  const base = res.totals.base;
+  const q = sg.w * (res.totals.stop - base);
+  const year = yearBlend(sg.w, res.totals.stop, res.totals.full) - base;
+  const yPct = base ? year / base : 0;
+  return `<span>${esc(sg.short)} 2027, with the stopgap</span><span class="v ${clsPct(res.pctStop)}">${pctFmt(res.pctStop)}, ${signed(q, 0)}</span>`
+    + `<span>Full year 2027</span><span class="v ${clsPct(yPct)}">${pctFmt(yPct)}, ${signed(year, 0)}</span>`;
+}
+
 /**
  * state: { who, specName, locName, locKey, volumes, lines, qp, expanded }
  * res: output of pricing.statement()
  */
-export function renderStatement(state, res, { table, rbcs, cf }) {
+export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
   const { who } = state;
   const head = `
   <div class="sheet-title" data-k="title"><span>MEDICARE PHYSICIAN FEE SCHEDULE: SAME SERVICES, PRICED TWO WAYS</span><span>CY2026 → CY2027</span></div>
@@ -48,7 +59,7 @@ export function renderStatement(state, res, { table, rbcs, cf }) {
     <div class="box w2"><span class="lab">Specialty group (CMS)</span><div class="val">${esc(state.specName || "—")}</div></div>
     <div class="box"><span class="lab">Locality</span><div class="val">${esc(state.locName || "National average")}</div></div>
     <div class="box w4"><span class="lab">Volumes</span><div class="val">${esc(state.volumes || "")}</div></div>
-    <div class="box w2"><span class="lab">Conversion factor${state.qp ? " (QP)" : ""}</span><div class="val">$${cf[2026].toFixed(4)} → $${cf[2027].toFixed(4)}</div></div>
+    <div class="box w2"><span class="lab">Conversion factor${state.qp ? " (QP)" : ""}</span><div class="val">$${cf[2026].toFixed(4)} → $${cf[2027].toFixed(4)}<small class="cf-stop">${esc(stopgap.short)} 2027, with the stopgap: $${stopgap.cf[state.qp ? "qp" : "nonqp"].toFixed(4)}</small></div></div>
   </div>`;
 
   const total = res.totals.base;
@@ -111,7 +122,8 @@ export function renderStatement(state, res, { table, rbcs, cf }) {
     </div>
     <div class="foot-total"><!--stamp-->
       <div class="total-big ${clsPct(pct)}">${signed(res.change, 0)}</div>
-      <div class="total-sub">${pctFmt(pct)} for the same ${res.rows.length === 1 ? "service" : "services"} in 2027${state.who ? ", at this clinician's last reported volume" : ""}.</div>
+      <div class="total-sub">${pctFmt(pct)} for the same ${res.rows.length === 1 ? "service" : "services"} at final-rule 2027 rates, from ${esc(stopgap.after)}${state.who ? ", at this clinician's last reported volume" : ""}.</div>
+      <div class="total-stop">${stopLine(res, stopgap)}</div>
       <p style="margin:0.8rem 0 0;display:flex;gap:0.5rem;flex-wrap:wrap"><button type="button" class="btn small" data-act="share">Make a share image</button><button type="button" class="btn ghost small" data-act="link">Copy link</button></p>
     </div>
   </div>` : "";

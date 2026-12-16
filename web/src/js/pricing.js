@@ -32,9 +32,9 @@ export function price(table, key, { rvuYear, gpci = NATIONAL, cfYear = rvuYear, 
   return (v.w * gpci[0] + v.pe * gpci[1] + v.mp * gpci[2]) * table.cf[cfYear][cfKind];
 }
 
-/** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend. */
-function anesCf(table, weights, gpci, year, cfKind = "nonqp") {
-  const [a, b, c] = weights;
+/** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend for the GPCI year. */
+function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {
+  const [a, b, c] = weights[gpciYear];
   return table.anesCf[year][cfKind] * (a * gpci[0] + b * gpci[1] + c * gpci[2]);
 }
 
@@ -46,8 +46,28 @@ function anesCf(table, weights, gpci, year, cfKind = "nonqp") {
  * ctx:  { table, loc: {g26, g27}, anesWeights, cfKind, m25, aco, share }  (m25: CMS factors for one specialty)
  */
 function priceLine(line, s, ctx) {
+  const out = priceLineAt(line, s, ctx);
+  // The stopgap raises every fee schedule amount by one percentage (SSA §1848(t)), modifier-25 reduction included.
+  const k = s.stopgap ? 1 + ctx.stopgap.bump[ctx.cfKind] : 1;
+  if (!out || k === 1) return out;
+  return { ...out, amount: out.amount * k, adj: out.adj && { mod25: out.adj.mod25 * k } };
+}
+
+/** 2027 GPCIs with the 1.0 work floor kept (SSA §1848(e)(1)(E), extended by the stopgap). */
+export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
+
+/** One service's stopgap price at a locality's 2027 GPCIs: the 2027 price raised by the bump, work floor kept. */
+export function stopPrice(table, key, { gpci, pos, cfKind = "nonqp", stopgap }) {
+  const p = price(table, key, { rvuYear: 2027, gpci: floored(gpci), pos, cfKind });
+  return p == null ? null : p * (1 + stopgap.bump[cfKind]);
+}
+
+/** A full-year figure: the stopgap's share of the year (w) at its value, the rest at the final rule's. */
+export const yearBlend = (w, stop, full) => w * stop + (1 - w) * full;
+
+function priceLineAt(line, s, ctx) {
   const { table, loc, cfKind } = ctx;
-  const gpci = s.gpciYear === 2026 ? loc.g26 : loc.g27;
+  const gpci = s.gpciYear === 2026 ? loc.g26 : s.stopgap ? floored(loc.g27) : loc.g27;
   const key = codeKey(line.hcpcs, line.mod);
   const share = ctx.share ?? 1; // statutory share of the fee schedule (NP/PA 85%, LCSW and counselors 75%)
 
@@ -55,18 +75,19 @@ function priceLine(line, s, ctx) {
     // Base and time units aren't in CMS's public file: move the line's average allowed amount
     // by the change in this locality's anesthesia conversion factor.
     if (line.avgAllowed == null) return null;
-    const base = anesCf(table, ctx.anesWeights, loc.g26, 2026, cfKind);
-    const now = anesCf(table, ctx.anesWeights, gpci, s.cfYear, cfKind);
+    const base = anesCf(table, ctx.anesWeights, loc.g26, 2026, 2026, cfKind);
+    const now = anesCf(table, ctx.anesWeights, gpci, s.gpciYear, s.cfYear, cfKind);
     return { amount: line.services * line.avgAllowed * (now / base), how: "anesthesia" };
   }
 
   if (line.hcpcs === "G2211" && s.rvuYear === 2027) {
-    // G2211 ends in 2027. The same visits carry modifier B1 instead: 16% of the visit's work RVUs
-    // (B2, 32%, for Shared Savings Program ACO and LEAD participants). Same visits, same count.
+    // G2211 ends in 2027. The same visits carry modifier B1 instead: 16% of the visit's total RVUs
+    // (B2, 32%, for Shared Savings Program ACO and LEAD participants; final rule, CMS's B1/B2 file updated
+    // 12/08/2026). The visit is the statement's own office/home visit mix, priced in the G2211 line's setting.
     const uplift = ctx.aco ? table.b1.b2 : table.b1.b1;
-    const work = ctx.emWork27 ?? table.codes["99214"][4];
-    const amt = uplift * work * gpci[0] * table.cf[s.cfYear][cfKind] * share;
-    return { amount: line.services * amt, how: ctx.aco ? "b2" : "b1" };
+    let visit = 0;
+    for (const [k, w] of ctx.emMix27 ?? [["99214", 1]]) visit += w * (price(table, k, { rvuYear: 2027, gpci, cfYear: s.cfYear, pos: line.pos, cfKind }) ?? 0);
+    return { amount: line.services * uplift * visit * share, how: ctx.aco ? "b2" : "b1" };
   }
 
   let unit = price(table, key, { rvuYear: s.rvuYear, gpci, cfYear: s.cfYear, pos: line.pos, cfKind });
@@ -91,17 +112,16 @@ function priceLine(line, s, ctx) {
   return out;
 }
 
-/** Services-weighted 2027 work RVU of the office and home visits on a statement (prices B1 for G2211). */
-function emWork27(table, lines) {
-  let n = 0;
-  let w = 0;
+/** The statement's 2027 office and home visit mix, [[code, share of visits], …], for pricing B1 on G2211 lines. */
+function emMix27(table, lines) {
+  const n = new Map();
+  let total = 0;
   for (const l of lines) {
-    const r = table.codes[l.hcpcs];
-    if (!table.b1.codes.includes(l.hcpcs) || !r || r[4] == null) continue;
-    n += l.services;
-    w += l.services * r[4];
+    if (!table.b1.codes.includes(l.hcpcs) || table.codes[l.hcpcs]?.[4] == null || !(l.services > 0)) continue;
+    n.set(l.hcpcs, (n.get(l.hcpcs) ?? 0) + l.services);
+    total += l.services;
   }
-  return n ? w / n : null;
+  return total ? [...n].map(([k, v]) => [k, v / total]) : null;
 }
 
 /** Statement lines from a specialty preset: [[code, pos, services], …] with code "HCPCS" or "HCPCS-MOD". */
@@ -131,6 +151,9 @@ const S = {
   cf: { rvuYear: 2026, gpciYear: 2026, cfYear: 2027 },
   rvu: { rvuYear: 2027, gpciYear: 2026, cfYear: 2027 },
   full: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027 },
+  // Jan-Mar 2027 under the stopgap (ctx.stopgap: { bump: { nonqp, qp } }): 2027 rates raised by the bump,
+  // with the work GPCI floor kept. Only priced when ctx.stopgap is set; "full" stays the final-rule rate.
+  stop: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027, stopgap: true },
 };
 
 /**
@@ -139,20 +162,21 @@ const S = {
  */
 export function statement(lines, ctx) {
   const rows = [];
-  const totals = { base: 0, cf: 0, rvu: 0, full: 0 };
+  const keys = Object.keys(S).filter((k) => k !== "stop" || ctx.stopgap);
+  const totals = Object.fromEntries(keys.map((k) => [k, 0]));
   const adj = { mod25: { y26: 0, y27: 0 } };
-  ctx = { ...ctx, emWork27: emWork27(ctx.table, lines) };
+  if (lines.some((l) => l.hcpcs === "G2211")) ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
   const off = [];
   for (const line of lines) {
     const p = {};
     let ok = true;
-    for (const k of Object.keys(S)) {
+    for (const k of keys) {
       const r = priceLine(line, S[k], ctx);
       if (!r) { ok = false; break; }
       p[k] = r;
     }
     if (!ok) { off.push(line); continue; }
-    for (const k of Object.keys(S)) {
+    for (const k of keys) {
       totals[k] += p[k].amount;
       if (p[k].adj) totals[k] += p[k].adj.mod25;
     }
@@ -164,6 +188,7 @@ export function statement(lines, ctx) {
     rows, off, totals, adj,
     change: totals.full - totals.base,
     pct: pct(totals.full, totals.base),
+    pctStop: ctx.stopgap ? pct(totals.stop, totals.base) : null,
     effects: {
       cf: totals.cf - totals.base,
       rvu: totals.rvu - totals.cf,

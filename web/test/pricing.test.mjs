@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { price, statement, codeKey } from "../src/js/pricing.js";
+import { price, statement, codeKey, floored } from "../src/js/pricing.js";
 
 const root = new URL("../../", import.meta.url);
 const table = JSON.parse(readFileSync(new URL("docs/data/codes.json", root)));
@@ -12,8 +12,14 @@ const cms = readFileSync(new URL("data/raw/pfs27/x/cy-2027-pfs-final-rule-impact
 const money = (s) => (s && s.includes("$") ? Number(s.replace(/[$,"\s]/g, "")) : null);
 const rows = cms.split(/\r?\n/).map((l) => l.split("\t")).filter((p) => /^[0-9A-Z]\d{3}[0-9A-Z]$/.test(p[0]));
 
+// CMS revised these RVUs in its 12/08/2026 Addendum B but didn't reissue the selected-procedures table:
+// the expected value is the corrected file's price (checked against RVU27A, 12/08/2026).
+const REVISED = { "33533 F27": 1714.96 };
+
 test("selected procedures match CMS to the cent", () => {
   let n = 0;
+  const bad = [];
+  const hit = new Set();
   for (const p of rows) {
     const key = codeKey(p[0].trim(), p[1].trim());
     const want = { F26: money(p[3]), F27: money(p[4]), O26: money(p[6]), O27: money(p[7]) };
@@ -21,10 +27,16 @@ test("selected procedures match CMS to the cent", () => {
       if (v == null) continue;
       const got = price(table, key, { rvuYear: Number("20" + k.slice(1)), pos: k[0] });
       assert.ok(got != null, `${key} ${k} missing`);
-      assert.ok(Math.abs(got - v) <= 0.011, `${key} ${k}: got ${got.toFixed(2)} want ${v}`);
+      const revised = REVISED[`${key} ${k}`];
+      if (revised != null) hit.add(`${key} ${k}`);
+      if (revised != null && Math.abs(got - v) <= 0.011) bad.push(`${key} ${k}: matches CMS's table again; drop it from REVISED`);
+      const want = revised ?? v;
+      if (Math.abs(got - want) > 0.011) bad.push(`${key} ${k}: got ${got.toFixed(2)} want ${want}`);
       n++;
     }
   }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(Object.keys(REVISED).filter((k) => !hit.has(k)), [], "REVISED names a row CMS's table no longer has");
   assert.ok(n > 60, `only ${n} comparisons`);
 });
 
@@ -52,7 +64,11 @@ test("G2211 becomes modifier B1 on the same visits, and lines off the fee schedu
   ], ctx);
   const g = s.rows.find((r) => r.line.hcpcs === "G2211");
   assert.equal(g.how, "b1");
-  assert.ok(Math.abs(g.y27 - 100 * 0.16 * table.codes["99214"][4] * table.cf[2027].nonqp) < 1e-6);
+  // 16% of the visit's TOTAL RVUs (final rule; CMS's B1/B2 file updated 12/08/2026), in the G2211 line's setting
+  const r = table.codes["99214"];
+  assert.ok(Math.abs(g.y27 - 100 * 0.16 * (r[4] + r[5] + r[7]) * table.cf[2027].nonqp) < 1e-6);
+  const gF = statement([{ hcpcs: "99214", mod: "", pos: "O", services: 100 }, { hcpcs: "G2211", mod: "", pos: "F", services: 100 }], ctx).rows[1];
+  assert.ok(Math.abs(gF.y27 - 100 * 0.16 * (r[4] + r[6] + r[7]) * table.cf[2027].nonqp) < 1e-6, "facility B1 uses facility PE");
   const b2 = statement([{ hcpcs: "99214", mod: "", pos: "O", services: 100 }, { hcpcs: "G2211", mod: "", pos: "O", services: 100 }], { ...ctx, aco: true });
   assert.ok(Math.abs(b2.rows[1].y27 - 2 * g.y27) < 1e-6, "B2 is twice B1");
   assert.equal(s.off.length, 1);
@@ -73,4 +89,32 @@ test("facility NA is paid at non-facility PE in both years; office keeps 2026's 
   assert.equal(groupShare("CLINICAL SOCIAL WORKER"), 0.75);
   assert.equal(groupShare("FAMILY PRACTICE"), 1);
   assert.equal(feeShare("Registered Dietitian or Nutrition Professional"), 0.85);
+});
+
+test("stopgap: Jan-Mar prices are the 2027 prices raised by the bump, with the 1.0 work floor kept", () => {
+  const sg = JSON.parse(readFileSync(new URL("pipeline/core/stopgap.json", root)));
+  const lines = [
+    { hcpcs: "99214", mod: "", pos: "O", services: 1000 },
+    { hcpcs: "27447", mod: "", pos: "F", services: 50 },
+    { hcpcs: "G2211", mod: "", pos: "O", services: 300 },
+    { hcpcs: "00142", mod: "", pos: "F", services: 20, avgAllowed: 400 },
+  ];
+  for (const cfKind of ["nonqp", "qp"]) {
+    const k = 1 + sg.bump[cfKind];
+    // A locality at or above the floor in 2027: exactly the bump.
+    const hi = locs.localities["01182-18"] || Object.values(locs.localities).find((l) => l.g27[0] >= 1);
+    const a = statement(lines, { table, loc: hi, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
+    assert.ok(hi.g27[0] >= 1);
+    assert.ok(Math.abs(a.totals.stop / a.totals.full - k) < 1e-12, `${cfKind}: bump only`);
+    // Alabama's 2027 work GPCI is below 1.0: the floor adds to the bump.
+    const al = locs.localities["10112-00"];
+    const b = statement(lines, { table, loc: al, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
+    const kept = statement(lines, { table, loc: { g26: al.g26, g27: floored(al.g27) }, anesWeights: locs.anesWeights, cfKind });
+    assert.ok(Math.abs(b.totals.stop - kept.totals.full * k) < 1e-6, `${cfKind}: floor and bump`);
+    assert.ok(b.totals.stop / b.totals.full > k);
+  }
+  // Without ctx.stopgap nothing changes.
+  const plain = statement(lines, { table, loc: locs.localities["10112-00"], anesWeights: locs.anesWeights, cfKind: "nonqp" });
+  assert.equal(plain.totals.stop, undefined);
+  assert.equal(plain.pctStop, null);
 });

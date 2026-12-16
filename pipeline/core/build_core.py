@@ -11,8 +11,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
 from recompute import priced_utilization  # noqa: E402
-from sources import (ANES_CF, B1_BASE_CODES, B1_WORK_UPLIFT, B2_WORK_UPLIFT, CF, DIST_BINS, P27, PAYABLE, ROOT,  # noqa: E402
-                     anes2026, gpci2026, gpci2027, impact_table, practitioner_distribution, rvu2026, rvu2027)
+from sources import (ANES_CF, B1_BASE_CODES, B1_UPLIFT, B2_UPLIFT, CF, DIST_BINS, P27, PAYABLE, ROOT,  # noqa: E402
+                     anes2026, anes2027, gpci2026, gpci2027, impact_table, practitioner_distribution, rvu2026, rvu2027)
 
 OUT = ROOT / "docs" / "data"
 LABELS = Path(__file__).parent / "labels.json"
@@ -60,25 +60,32 @@ def build_codes():
         "fields": ["w26", "peNF26", "peF26", "mp26", "w27", "peNF27", "peF27", "mp27", "global"],
         "note": "null peNF = non-facility NA (paid at facility PE); null peF = facility NA (paid at non-facility PE). null year = not payable that year.",
         "cf": CF, "anesCf": ANES_CF,
-        "b1": {"codes": B1_BASE_CODES, "b1": B1_WORK_UPLIFT, "b2": B2_WORK_UPLIFT},
+        "b1": {"codes": B1_BASE_CODES, "b1": B1_UPLIFT, "b2": B2_UPLIFT},
         "codes": codes, "crosswalk": cross, "labels": labels,
     }
 
 
-def anes_weights():
-    """Fit CMS's anesthesia locality CF = national CF x (a*wGPCI + b*peGPCI + c*mpGPCI) on CY2026 values."""
-    g = gpci2026().merge(anes2026(), on="key")
-    X = g[["w26", "pe26", "mp26"]].to_numpy()
-    y = (g["nonqp"] / ANES_CF[2026]["nonqp"]).to_numpy()
+ANES_INPUTS = {2026: (gpci2026, anes2026), 2027: (gpci2027, anes2027)}
+
+
+def anes_weights(year):
+    """Fit CMS's anesthesia locality CF = national CF x (a*wGPCI + b*peGPCI + c*mpGPCI) on that year's CMS file."""
+    load_gpci, load_anes = ANES_INPUTS[year]
+    gp, yy = load_gpci(), year % 100
+    g = gp.merge(load_anes(), on="key")
+    assert len(g) == len(gp), f"ANES{year} doesn't cover every locality"
+    X = g[[f"w{yy}", f"pe{yy}", f"mp{yy}"]].to_numpy()
+    y = (g["nonqp"] / ANES_CF[year]["nonqp"]).to_numpy()
     coef, *_ = np.linalg.lstsq(X, y, rcond=None)
-    resid = np.abs(X @ coef * ANES_CF[2026]["nonqp"] - g["nonqp"].to_numpy()).max()
+    resid = np.abs(X @ coef * ANES_CF[year]["nonqp"] - g["nonqp"].to_numpy()).max()
     return coef, float(resid)
 
 
 def build_localities():
     g = gpci2026().merge(gpci2027()[["key", "w27", "pe27", "mp27"]], on="key", how="outer")
-    coef, resid = anes_weights()
-    assert resid < 0.011, f"anesthesia locality fit residual {resid}"
+    fits = {y: anes_weights(y) for y in ANES_INPUTS}
+    for y, (_, resid) in fits.items():
+        assert resid < 0.011, f"anesthesia locality fit residual {y}: {resid}"
     locs = {}
     for r in g.itertuples(index=False):
         locs[r.key] = {
@@ -86,7 +93,8 @@ def build_localities():
             "g26": [r.w26, r.pe26, r.mp26], "g27": [r.w27, r.pe27, r.mp27],
         }
     return {"fields": "g = [work, PE, MP] GPCI; 2026 work includes the 1.0 floor, 2027 has none",
-            "anesWeights": [round(float(c), 6) for c in coef], "anesFitMaxResidual": round(resid, 4),
+            "anesWeights": {y: [round(float(c), 6) for c in coef] for y, (coef, _) in fits.items()},
+            "anesFitMaxResidual": {y: round(resid, 4) for y, (_, resid) in fits.items()},
             "localities": locs}
 
 
