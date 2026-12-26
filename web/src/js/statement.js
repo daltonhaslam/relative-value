@@ -90,7 +90,7 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
     </tr>`;
   }
   const adjRows = [
-    ["mod25", "Same-day modifier-25 reduction", "CMS's average for this specialty: 20% off all but the highest-paid service when a visit and a 0-day procedure fall on the same day"],
+    ["mod25", "Same-day modifier-25 reduction", "CMS's average for this specialty: 20% off the lower-paid of the two when a visit and a 0-day procedure fall on the same day"],
   ].filter(([k]) => res.adj && Math.abs(res.adj[k].y27) >= 0.5)
     .map(([k, name, note]) => `<tr class="adj" data-k="adj:${k}"><td class="code">adj.</td><td class="lbl">${name}<small>${note}</small></td><td></td><td></td><td class="n v hide-sm"></td><td class="n v hide-sm">${usd(res.adj[k].y27, 0)}</td><td></td><td class="n v ${clsUsd(res.adj[k].y27)}">${signed(res.adj[k].y27, 0)}</td><td></td></tr>`).join("");
   const more = !state.expanded && res.rows.length > SHOW_LINES
