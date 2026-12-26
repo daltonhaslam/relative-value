@@ -10,5 +10,8 @@
   "from": "2027-01-01",
   "until": "2027-04-01",
   "bump": { "nonqp": 0.02365, "qp": 0.01864 },
+  "cf": { "nonqp": 33.4002, "qp": 33.5691 },
+  "anesCf": { "nonqp": 20.5811, "qp": 20.6853 },
+  "cfSource": "CMS RVU27A, updated 12/17/2026 (PPRRVU2027_Jan CONV FACTOR columns, every row; ANES2027 header). The published 32.6286 x 1.02365 rounds to 33.4003; CMS's file says 33.4002, so prices use CMS's figure.",
   "workFloorUntil": "2027-04-01"
 }

@@ -60,7 +60,7 @@ const out = {
   overall: { pct: all.full / all.base - 1, cf: all.cf / all.base - 1, rvu: all.rvu / all.cf - 1, gpci: all.full / all.rvu - 1, base: all.base, change: all.full - all.base },
   // stopgap: Jan-Mar prices (pct) and the full year, at yearShare of the days.
   stopgap: {
-    yearShare: W, builtFor: { from: stopgap.from, until: stopgap.until, bump: stopgap.bump },
+    yearShare: W, builtFor: { from: stopgap.from, until: stopgap.until, bump: stopgap.bump, cf: stopgap.cf, anesCf: stopgap.anesCf },
     pct: all.stop / all.base - 1,
     pctYear: yearBlend(W, all.stop, all.full) / all.base - 1, changeYear: yearBlend(W, all.stop, all.full) - all.base,
   },

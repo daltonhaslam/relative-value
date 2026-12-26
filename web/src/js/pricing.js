@@ -48,7 +48,7 @@ function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {
 function priceLine(line, s, ctx) {
   const out = priceLineAt(line, s, ctx);
   // The stopgap raises every fee schedule amount by one percentage (SSA §1848(t)), modifier-25 reduction included.
-  const k = s.stopgap ? 1 + ctx.stopgap.bump[ctx.cfKind] : 1;
+  const k = s.stopgap ? stopRatio(ctx.table, ctx.stopgap, ctx.cfKind, isAnesthesia(line.hcpcs)) : 1;
   if (!out || k === 1) return out;
   return { ...out, amount: out.amount * k, adj: out.adj && { mod25: out.adj.mod25 * k } };
 }
@@ -56,10 +56,14 @@ function priceLine(line, s, ctx) {
 /** 2027 GPCIs with the 1.0 work floor kept (SSA §1848(e)(1)(E), extended by the stopgap). */
 export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
 
-/** One service's stopgap price at a locality's 2027 GPCIs: the 2027 price raised by the bump, work floor kept. */
+/** CMS's January 2027 conversion factor over the final rule's: the stopgap's percentage, as CMS's file carries it. */
+export const stopRatio = (table, stopgap, cfKind, anesthesia = false) =>
+  (anesthesia ? stopgap.anesCf[cfKind] / table.anesCf[2027][cfKind] : stopgap.cf[cfKind] / table.cf[2027][cfKind]);
+
+/** One service's stopgap price at a locality's 2027 GPCIs: CMS's January conversion factor, work floor kept. */
 export function stopPrice(table, key, { gpci, pos, cfKind = "nonqp", stopgap }) {
   const p = price(table, key, { rvuYear: 2027, gpci: floored(gpci), pos, cfKind });
-  return p == null ? null : p * (1 + stopgap.bump[cfKind]);
+  return p == null ? null : p * stopRatio(table, stopgap, cfKind);
 }
 
 /** A full-year figure: the stopgap's share of the year (w) at its value, the rest at the final rule's. */
@@ -151,8 +155,8 @@ const S = {
   cf: { rvuYear: 2026, gpciYear: 2026, cfYear: 2027 },
   rvu: { rvuYear: 2027, gpciYear: 2026, cfYear: 2027 },
   full: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027 },
-  // Jan-Mar 2027 under the stopgap (ctx.stopgap: { bump: { nonqp, qp } }): 2027 rates raised by the bump,
-  // with the work GPCI floor kept. Only priced when ctx.stopgap is set; "full" stays the final-rule rate.
+  // Jan-Mar 2027 under the stopgap (ctx.stopgap: { cf, anesCf }, each { nonqp, qp }): 2027 rates at CMS's
+  // January conversion factors, with the work GPCI floor kept. Only priced when ctx.stopgap is set; "full" stays the final-rule rate.
   stop: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027, stopgap: true },
 };
 

@@ -12,7 +12,7 @@ const json = (p) => JSON.parse(read(p));
 const SITE_URL = process.env.SITE_URL || "https://relative-value-rho.vercel.app";
 const FEEDBACK = "https://docs.google.com/forms/d/e/1FAIpQLSekdB41siZs44_4gLNBGD2OqalK2TGNk7o8Q0bHl20ggYBy_Q/viewform"
   + `?entry.2047320042=${encodeURIComponent("Relative Value")}&entry.1326474028=${encodeURIComponent(SITE_URL + "/")}`;
-const DATA_DATE = "November 5, 2026 (CY2027 PFS final rule, public inspection November 4, 2026)";
+const DATA_DATE = "December 17, 2026 (CY2027 PFS final rule, with CMS's corrections through that date and the stopgap law, H.R. 1520)";
 
 const codes = json("docs/data/codes.json");
 const locs = json("docs/data/localities.json");
@@ -48,12 +48,15 @@ const SG = {
   cite: `${LAW}, ${sg.bumpSection}`,
   floorCite: `${LAW}, ${sg.floorSection}`,
   pct: pctFmt(sg.bump.nonqp, 3).slice(1), pctQp: pctFmt(sg.bump.qp, 3).slice(1), // "2.365%", "1.864%"
-  cf: { nonqp: codes.cf[2027].nonqp * (1 + sg.bump.nonqp), qp: codes.cf[2027].qp * (1 + sg.bump.qp) },
-  anesCf: codes.anesCf[2027].nonqp * (1 + sg.bump.nonqp),
+  cf: sg.cf, anesCf: sg.anesCf, // CMS's January 2027 file (stopgap.json cfSource)
   w: effects.stopgap.yearShare, // the stopgap's share of the year's days: full year = w x Jan-Mar + (1 - w) x final rule
 };
-if (JSON.stringify(effects.stopgap.builtFor) !== JSON.stringify({ from: sg.from, until: sg.until, bump: sg.bump })) {
+if (JSON.stringify(effects.stopgap.builtFor) !== JSON.stringify({ from: sg.from, until: sg.until, bump: sg.bump, cf: sg.cf, anesCf: sg.anesCf })) {
   throw new Error("pipeline/stats/specialty_effects.json was built for a different stopgap (dates or rates): re-run node pipeline/stats/specialty_effects.mjs.");
+}
+// CMS's January factors must be the final rule's raised by the law's percentage, give or take CMS's rounding.
+for (const [name, stop, full] of [["cf", sg.cf, codes.cf[2027]], ["anesCf", sg.anesCf, codes.anesCf[2027]]]) {
+  for (const k of ["nonqp", "qp"]) if (Math.abs(stop[k] - full[k] * (1 + sg.bump[k])) > 0.00015) throw new Error(`stopgap.json ${name}.${k} ${stop[k]} isn't the 2027 factor ${full[k]} raised by ${sg.bump[k]}.`);
 }
 const yearOf = (stop, all) => yearBlend(SG.w, stop, all);
 // The copy says the increase roughly cancels the conversion factor cut (Jan-Mar lands near CMS's RVU-only table).
@@ -171,7 +174,7 @@ const lowest = Object.values(locs.localities).filter((l) => l.g27[0] === minWork
 const andList = (a) => (a.length < 3 ? a.join(" and ") : `${a.slice(0, -1).join(", ")}, and ${a[a.length - 1]}`);
 const lowestTxt = `${andList(lowest)} ${lowest.length === 1 ? "falls" : "fall"} furthest, to ${minWork27.toFixed(3)}.`;
 const drivers = [
-  [pctFmt(CFR, 2), "The conversion factor", `${usd(codes.cf[2026].nonqp, 4)} becomes ${usd(codes.cf[2027].nonqp, 4)}. Most of that is the end of 2026's one-year 2.50% increase; the statute's +0.25% update and a −0.12% budget-neutrality factor follow. Qualifying APM participants get ${usd(codes.cf[2027].qp, 4)} (${pctFmt(CFR_QP, 2)}). CMS's specialty table leaves this out: the conversion factor updates "are not captured in the specialty impacts" (PI pp. 1971–1977). For ${SG.span}, the stopgap raises payments ${SG.pct} (${SG.pctQp} for qualifying APM participants), which works out to ${usd(SG.cf.nonqp, 4)}, or ${usd(SG.cf.qp, 4)} for qualifying APM participants (${SG.cite}).`],
+  [pctFmt(CFR, 2), "The conversion factor", `${usd(codes.cf[2026].nonqp, 4)} becomes ${usd(codes.cf[2027].nonqp, 4)}. Losing 2026's one-year 2.50% increase takes off ${pctFmt(cfNoBump / cf26 - 1, 2).slice(1)}, more than the whole drop; the statute's +0.25% update gives a little back, and a −0.12% budget-neutrality factor takes some of that away. Qualifying APM participants get ${usd(codes.cf[2027].qp, 4)} (${pctFmt(CFR_QP, 2)}). CMS's specialty table leaves this out: the conversion factor updates "are not captured in the specialty impacts" (PI pp. 1971–1977). For ${SG.span}, the stopgap raises payments ${SG.pct} (${SG.pctQp} for qualifying APM participants), to a conversion factor of ${usd(SG.cf.nonqp, 4)}, or ${usd(SG.cf.qp, 4)} for qualifying APM participants (${SG.cite}; CMS RVU27A).`],
   ["−20%", "Same-day visits with modifier 25", "When an office visit billed with modifier 25 falls on the same day as a 0-day-global procedure by the same physician, or a same-specialty colleague in the group, the higher-paid of the two is paid in full and the other is paid 20% less. A second 0-day procedure that day is paid at 50% in CMS's examples; the 20% cut doesn't stack with the existing multiple-procedure reduction (CMS modifier 25 Q&A, updated December 10, 2026). CMS had proposed 50% across 0-, 10- and 90-day globals. It hits dermatology, otolaryngology and podiatry hardest (PI pp. 402–403, 1975)."],
   ["G2211 → B1", "The complexity add-on becomes a modifier", `G2211 ends. Office and home visits that would have qualified for it (ongoing, longitudinal care) instead carry modifier B1, worth 16% of the visit's total RVUs, or B2 (32%) when billed by clinicians in a Shared Savings Program ACO or by LEAD Participant Providers. On a level-4 established office visit B1 adds ${b1Rvu} RVU; G2211 added ${g2211Rvu} (PI pp. 326, 329, 341; CMS B1/B2 file). CMS's budget-neutrality math expects B1 and B2 to pay about $${(b12.b12Dollars2027 / 1e9).toFixed(1)} billion in 2027. In CMS's ${effects.dataYear} clinician file G2211 paid $${Math.round(effects.g2211.dollars2026 / 1e6)} million at 2026 rates; B1 on those same visits would pay $${Math.round(effects.g2211.b1SameVisits2027 / 1e6)} million.`],
   ["½", "The indirect practice cost index is halved", "CMS is removing the index it uses to spread indirect practice costs across specialties: half in 2027, all of it in 2028. A new cap limits most existing codes' practice-expense change to 5% a year; new, revised and revalued codes are exempt (PI pp. 38–42)."],
@@ -190,7 +193,7 @@ function fillMethods(src) {
     cf27: usd(codes.cf[2027].nonqp, 4), cf27qp: usd(codes.cf[2027].qp, 4),
     anes26: usd(codes.anesCf[2026].nonqp, 4), anes27: usd(codes.anesCf[2027].nonqp, 4),
     sg_span: SG.span, sg_after: SG.after, sg_pct: SG.pct, sg_pct_qp: SG.pctQp,
-    sg_cf: usd(SG.cf.nonqp, 4), sg_cf_qp: usd(SG.cf.qp, 4), sg_anes: usd(SG.anesCf, 4),
+    sg_cf: usd(SG.cf.nonqp, 4), sg_cf_qp: usd(SG.cf.qp, 4), sg_anes: usd(SG.anesCf.nonqp, 4), sg_anes_qp: usd(SG.anesCf.qp, 4),
     sg_share: `${(SG.w * 100).toFixed(1)}%`, sg_days: String(Math.round(SG.w * 365)),
     sg_act: esc(sg.act), sg_law: esc(`${LAW}, `), sg_text: esc(sg.text), sg_url: esc(sg.url),
     sg_bump_sec: esc(sg.bumpSection), sg_floor_sec: esc(sg.floorSection),
@@ -210,7 +213,7 @@ const copy = {
   DESCRIPTION: `The 2027 Medicare physician fee schedule cuts the conversion factor ${CF_CUT} and ends the work GPCI floor; a stopgap law offsets part of that for ${SG.short} only. See every specialty's change and price any clinician's own services and locality.`,
   HERO_DEK: `Under the 2027 final rule the conversion factor falls <strong>${CF_CUT}</strong> and the floor under the work GPCI ends. Priced on what each clinician billed in ${effects.dataYear}, <strong>${pct0(effects.cut / effects.clinicians)}</strong> of the ${mil(effects.clinicians)} clinicians in CMS's public file are paid less for the same work at those rates. Look anyone up.`,
   STOPGAP: `<span class="lab">Stopgap: ${esc(SG.span)} only</span>
-    <p>A stopgap law raises fee schedule payments <strong>${SG.pct}</strong> (${SG.pctQp} for qualifying APM participants) for services in those months and keeps the 1.0 work GPCI floor until ${SG.after}. That offsets part of the 2027 cut for one quarter: the ${MONTH[day(sg.from).getUTCMonth()]} conversion factor works out to ${usd(SG.cf.nonqp, 4)}, against ${usd(codes.cf[2026].nonqp, 4)} in 2026 and ${usd(codes.cf[2027].nonqp, 4)} from ${SG.after}. Across all clinicians, ${SG.short} pays <strong>${pctFmt(effects.stopgap.pct)}</strong> against 2026 instead of ${pctFmt(effects.overall.pct)}; the full year, <strong>${pctFmt(effects.stopgap.pctYear)}</strong>. It ends ${SG.last} unless Congress acts again.</p>
+    <p>A stopgap law raises fee schedule payments <strong>${SG.pct}</strong> (${SG.pctQp} for qualifying APM participants) for services in those months and keeps the 1.0 work GPCI floor until ${SG.after}. That offsets part of the 2027 cut for one quarter: the ${MONTH[day(sg.from).getUTCMonth()]} conversion factor is ${usd(SG.cf.nonqp, 4)}, against ${usd(codes.cf[2026].nonqp, 4)} in 2026 and ${usd(codes.cf[2027].nonqp, 4)} from ${SG.after}. Across all clinicians, ${SG.short} pays <strong>${pctFmt(effects.stopgap.pct)}</strong> against 2026 instead of ${pctFmt(effects.overall.pct)}; the full year, <strong>${pctFmt(effects.stopgap.pctYear)}</strong>. It ends ${SG.last} unless Congress acts again.</p>
     <p class="src">${esc(SG.full)} (work floor: ${esc(sg.floorSection)}).</p>`,
   LOOKUP_NOTE: `Names, NPIs and service counts are from CMS's public file of Medicare Part B services by clinician (${effects.dataYear}, the latest year published). Your searches and entries are not recorded or sent anywhere. Page views are counted anonymously with Vercel Web Analytics: no cookies, no personal identifiers, only the page path.`,
   HERO_CHIPS: ["FAMILY PRACTICE", "INTERNAL MEDICINE", "CARDIOLOGY", "ORTHOPEDIC SURGERY", "DERMATOLOGY", "NURSE PRACTITIONER", "CLINICAL SOCIAL WORKER", "OPHTHALMOLOGY", "EMERGENCY MEDICINE", "RADIOLOGY"]
@@ -239,10 +242,10 @@ const copy = {
   MAP_CAPTION: `Each county takes its Medicare payment locality's rate (CMS 2026 locality-county file). 2026 work GPCIs include the 1.0 floor; 2027 work GPCIs are from Addendum E of the CY2027 final rule and apply from ${SG.after}. The map shows those final-rule rates; the table, the hover box and the line above add ${SG.short} 2027, with the stopgap's ${SG.pct} and the floor kept. Non-qualifying APM conversion factor.`,
   WHY_LEDE: `Most of the 2027 cut isn't new. It's the end of a one-year 2.50% increase Congress set for 2026. Underneath, CMS moved value between specialties, and the work GPCI floor lapses. A stopgap puts back ${SG.pct}, and the floor, for ${SG.short} only.`,
   WATERFALL: scroller(waterfall(steps), "Conversion factor chart"),
-  WATERFALL_CAPTION: `CY2027 PFS final rule, Table D-B2. The qualifying APM conversion factor follows the same steps with a +0.75% update: ${usd(codes.cf[2026].qp, 4)} to ${usd(codes.cf[2027].qp, 4)} (Table D-B1). For ${SG.span} the stopgap raises payments ${SG.pct} (${SG.pctQp} for QPs): ${usd(SG.cf.nonqp, 4)}, or ${usd(SG.cf.qp, 4)} for QPs, in conversion-factor terms (this page's arithmetic; ${esc(SG.cite)}).`,
+  WATERFALL_CAPTION: `CY2027 PFS final rule, Table D-B2. The qualifying APM conversion factor follows the same steps with a +0.75% update: ${usd(codes.cf[2026].qp, 4)} to ${usd(codes.cf[2027].qp, 4)} (Table D-B1). For ${SG.span} the stopgap raises payments ${SG.pct} (${SG.pctQp} for QPs): ${usd(SG.cf.nonqp, 4)}, or ${usd(SG.cf.qp, 4)} for QPs (CMS's January 2027 file, RVU27A; ${esc(SG.cite)}).`,
   DRIVERS: drivers.map(([fig, h, p]) => `<li><span class="fig">${esc(fig)}</span><div><h4>${esc(h)}</h4><p>${esc(p)}</p></div></li>`).join(""),
   HISTORY_LEDE: `In ${h0.year} the conversion factor was $${h0.cf.toFixed(2)}. In ${hN.year} it averages $${hN.cf.toFixed(2)}, counting the ${SG.short} stopgap. Over the same years CMS's Medicare Economic Index, its own measure of the cost of running a practice, rose ${Math.round((hN.mei / h0.cf - 1) * 100)}%. A ${h0.year} conversion factor grown by the MEI would be $${hN.mei.toFixed(2)} in ${hN.year}.`,
-  HISTORY_NOTE: "Before 1998 Medicare had separate conversion factors for surgery, primary care and other services; the line follows the primary-care factor for 1993–1997. Years with a mid-year change use the day-weighted average (2027: the stopgap's conversion-factor equivalent for " + SG.short + ", then the final rule's). Values for 1992–1994 are from the House Ways and Means Green Book; later years from each year's final rule or CMS rate file. The 2027 MEI (2.6%) is CMS's estimate.",
+  HISTORY_NOTE: "Before 1998 Medicare had separate conversion factors for surgery, primary care and other services; the line follows the primary-care factor for 1993–1997. Years with a mid-year change use the day-weighted average (2027: the stopgap's conversion factor for " + SG.short + ", then the final rule's). Values for 1992–1994 are from the House Ways and Means Green Book; later years from each year's final rule or CMS rate file. The 2027 MEI (2.6%) is CMS's estimate.",
   HISTORY_CHART: scroller(historyChart(series), "Conversion factor history chart") + historyTable(series),
   HISTORY_CAPTION: "Conversion factor (non-qualifying APM from 2026) and the 1992 factor grown each year by the MEI used in that year's rule. Relative values are rescaled over time, so the conversion factor alone is not the price of any one service.",
   METHODS: fillMethods(read("web/src/methods.html")),
@@ -258,7 +261,7 @@ const bootData = {
   defaultSpec: DEMO_SPEC,
   anesWeights: locs.anesWeights,
   bins: specs.bins,
-  stopgap: { bump: sg.bump, short: SG.short, after: SG.after, cf: SG.cf, w: SG.w },
+  stopgap: { short: SG.short, after: SG.after, cf: SG.cf, anesCf: SG.anesCf, w: SG.w },
   localities: Object.fromEntries(Object.entries(locs.localities).map(([k, l]) => [k, { name: l.name, state: l.state, g26: l.g26, g27: l.g27 }])),
   specs: rows.map((r) => ({ key: r.key, name: r.name, cms: r.cms, cf: r.cf, gpci: r.gpci, all: r.all, stop: r.stop, year: r.year, allowedMil: r.allowedMil, practitionersK: r.practitionersK, dist: r.dist, preset: r.preset })),
 };
