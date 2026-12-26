@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { price, statement, codeKey, floored } from "../src/js/pricing.js";
+import { price, statement, codeKey, floored, stopPrice, stopRatio } from "../src/js/pricing.js";
 
 const root = new URL("../../", import.meta.url);
 const table = JSON.parse(readFileSync(new URL("docs/data/codes.json", root)));
@@ -91,7 +91,7 @@ test("facility NA is paid at non-facility PE in both years; office keeps 2026's 
   assert.equal(feeShare("Registered Dietitian or Nutrition Professional"), 0.85);
 });
 
-test("stopgap: Jan-Mar prices are the 2027 prices raised by the bump, with the 1.0 work floor kept", () => {
+test("stopgap: Jan-Mar prices are the 2027 RVUs at CMS's January conversion factors, with the 1.0 work floor kept", () => {
   const sg = JSON.parse(readFileSync(new URL("pipeline/core/stopgap.json", root)));
   const lines = [
     { hcpcs: "99214", mod: "", pos: "O", services: 1000 },
@@ -99,18 +99,23 @@ test("stopgap: Jan-Mar prices are the 2027 prices raised by the bump, with the 1
     { hcpcs: "G2211", mod: "", pos: "O", services: 300 },
     { hcpcs: "00142", mod: "", pos: "F", services: 20, avgAllowed: 400 },
   ];
+  // CMS's January 2027 file (RVU27A, 12/17/2026): $33.4002, not 32.6286 x 1.02365 = $33.4003.
+  assert.deepEqual([sg.cf, sg.anesCf], [{ nonqp: 33.4002, qp: 33.5691 }, { nonqp: 20.5811, qp: 20.6853 }]);
+  const v = table.codes["99214"];
+  assert.ok(Math.abs(stopPrice(table, "99214", { gpci: [1, 1, 1], pos: "O", stopgap: sg }) - (v[4] + v[5] + v[7]) * 33.4002) < 1e-9);
   for (const cfKind of ["nonqp", "qp"]) {
-    const k = 1 + sg.bump[cfKind];
-    // A locality at or above the floor in 2027: exactly the bump.
+    const k = stopRatio(table, sg, cfKind), kAnes = stopRatio(table, sg, cfKind, true);
+    assert.ok(Math.abs(k - 1 - sg.bump[cfKind]) < 5e-6 && Math.abs(kAnes - 1 - sg.bump[cfKind]) < 5e-6, `${cfKind}: CMS's factors carry the law's percentage`);
+    const raised = (loc) => lines.reduce((sum, l) => sum + statement([l], { table, loc, anesWeights: locs.anesWeights, cfKind }).totals.full * (l.hcpcs === "00142" ? kAnes : k), 0);
+    // A locality at or above the floor in 2027: only the increase.
     const hi = locs.localities["01182-18"] || Object.values(locs.localities).find((l) => l.g27[0] >= 1);
     const a = statement(lines, { table, loc: hi, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
     assert.ok(hi.g27[0] >= 1);
-    assert.ok(Math.abs(a.totals.stop / a.totals.full - k) < 1e-12, `${cfKind}: bump only`);
-    // Alabama's 2027 work GPCI is below 1.0: the floor adds to the bump.
+    assert.ok(Math.abs(a.totals.stop - raised(hi)) < 0.01, `${cfKind}: increase only`);
+    // Alabama's 2027 work GPCI is below 1.0: the floor adds to the increase.
     const al = locs.localities["10112-00"];
     const b = statement(lines, { table, loc: al, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
-    const kept = statement(lines, { table, loc: { g26: al.g26, g27: floored(al.g27) }, anesWeights: locs.anesWeights, cfKind });
-    assert.ok(Math.abs(b.totals.stop - kept.totals.full * k) < 1e-6, `${cfKind}: floor and bump`);
+    assert.ok(Math.abs(b.totals.stop - raised({ g26: al.g26, g27: floored(al.g27) })) < 0.01, `${cfKind}: floor and increase`);
     assert.ok(b.totals.stop / b.totals.full > k);
   }
   // Without ctx.stopgap nothing changes.

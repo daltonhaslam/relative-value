@@ -206,7 +206,7 @@ await p2.close();
 await p.goto(`${url}?s=FAMILY%20PRACTICE&z=72201`, { waitUntil: "networkidle" });
 await p.waitForFunction(() => /Arkansas/i.test(document.querySelector("#st-root .sheet-head")?.textContent || ""));
 assert.match(await p.textContent("#st-root .total-stop"), /^Jan–Mar 2027, with the stopgap[−+]\d+\.\d%, [−+]\$[\d,]+Full year 2027[−+]\d+\.\d%, [−+]\$[\d,]+$/);
-assert.match(await p.textContent("#st-root .cf-stop"), /\$33\.4003$/);
+assert.match(await p.textContent("#st-root .cf-stop"), /\$33\.4002$/);
 await p.check("#st-qp");
 await p.waitForFunction(() => /\$33\.5691$/.test(document.querySelector("#st-root .cf-stop").textContent));
 await p.locator("#map").scrollIntoViewIfNeeded();
