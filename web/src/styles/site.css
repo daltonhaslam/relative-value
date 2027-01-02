@@ -160,12 +160,6 @@ p { max-width: var(--measure); margin: 0 0 1em; }
 }
 .box:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
 .lookup { margin-top: 2rem; max-width: 34rem; }
-/* The Jan-Mar stopgap: a claim-form box under the dek, same red rule and label as the lookup. */
-.stopgap { margin-top: 1.4rem; max-width: 34rem; padding: 1.5rem 0.9rem 0.8rem; }
-.stopgap p { margin: 0; font-size: 0.98rem; line-height: 1.5; color: var(--ink-2); }
-.stopgap p + p { margin-top: 0.6rem; }
-.stopgap p strong { color: var(--ink); font-weight: 650; }
-.stopgap .src { margin-top: 0.5rem; font-size: 0.8rem; }
 .lookup .row { display: grid; grid-template-columns: 1fr auto; }
 .lookup .row .box { border-right: 0; }
 .btn {
@@ -349,7 +343,6 @@ section.chapter { padding: clamp(3rem, 7vw, 5.5rem) 0; border-top: 1px solid var
 .check { display: flex; gap: 0.5rem; align-items: center; font-size: 0.95rem; font-stretch: 90%; cursor: pointer; }
 .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--ink); }
 .note { font-size: 0.88rem; color: var(--ink-3); max-width: var(--measure); }
-.src { font-size: 0.82rem; color: var(--ink-3); margin-top: 0.8rem; }
 
 /* ---------- charts ---------- */
 figure { margin: 0; }
@@ -378,18 +371,12 @@ svg text { font-family: var(--sans); fill: var(--ink-2); }
 .spec-row .all.cut { fill: var(--cut); }
 .spec-row .all.raise { fill: var(--raise); }
 .spec-row .all { stroke: var(--sheet); stroke-width: 2; }
+.spec-row .all:not(.cut, .raise) { fill: var(--ink-3); }
 .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: 0.88rem; color: var(--ink-2); margin: 0 0 0.6rem; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; margin-right: 0.35rem; }
 .legend i.hollow { border: 1.5px solid var(--ink-3); background: var(--sheet); }
 .legend i.cut { background: var(--cut); }
 .legend i.raise { background: var(--raise); }
-.cf-stop { display: block; font-size: 0.72rem; color: var(--ink-3); margin-top: 0.15rem; }
-.total-stop { display: grid; grid-template-columns: auto auto; gap: 0.15rem 1rem; justify-content: start; margin-top: 0.6rem; font-size: 0.85rem; color: var(--ink-2); }
-.total-stop .v { font-family: var(--typed); text-align: right; }
-.total-stop .v.cut { color: var(--cut); }
-.total-stop .v.raise { color: var(--raise); }
-.legend i.tick { width: 8px; height: 6px; border-radius: 0; background: var(--ink); clip-path: polygon(0 0, 100% 0, 50% 100%); vertical-align: 2px; }
-.spec-row .stop { fill: var(--ink); }
 .tally { display: flex; gap: 2rem; flex-wrap: wrap; margin: 1.5rem 0; }
 .tally div { border-left: 3px solid currentColor; padding-left: 0.8rem; }
 .tally b { display: block; font: 800 var(--step-3)/1 var(--sans); font-stretch: 112%; letter-spacing: -0.03em; }
@@ -462,7 +449,6 @@ footer.foot p { margin: 0 0 0.4rem; }
 .map path.u4, .sw.u4 { fill: var(--u4); background: var(--u4); }
 .map path.u5, .sw.u5 { fill: var(--u5); background: var(--u5); }
 .map path.u6, .sw.u6 { fill: var(--u6); background: var(--u6); }
-.map path.qr { fill: var(--raise); }
 .map path.qn { fill: var(--qn); }
 .map path.st.loc { stroke: var(--sheet); stroke-width: 0.6; opacity: 0.7; }
 .map path.c:hover { stroke: var(--ink); stroke-width: 1; }
@@ -481,3 +467,7 @@ footer.foot p { margin: 0 0 0.4rem; }
 .box input, .box select, .sheet-head .val, .lines th, .lines td.code, .lines td.v, .lines input.svc, .lines .pos,
 .demo .caption, .drivers li .fig { font-size-adjust: 0.451; }
 .btn, .chip, .total-big, .stamp, .stamp small, .tally b { font-size-adjust: 0.526; }
+
+/* Final rule against the rates in force: three short columns that fit a phone without scrolling. */
+#congress .lines { min-width: 0; width: 100%; }
+@media (max-width: 480px) { #congress .lines td, #congress .lines th { padding-inline: 0.35rem; white-space: normal; } }

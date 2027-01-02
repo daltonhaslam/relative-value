@@ -1,9 +1,6 @@
 // The statement: a remittance-style sheet with the same services priced at 2026 and 2027 rates.
-import { esc, pctFmt, usd } from "./charts.js";
-import { yearBlend } from "./pricing.js";
-import { HOW_NOTES } from "./names.js";
+import { cls, esc, pctFmt, usd } from "./charts.js";
 
-const clsPct = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
 const clsUsd = (v) => (v < -0.005 ? "cut" : v > 0.005 ? "raise" : "");
 const signed = (v, d = 2) => (v > 0 ? "+" : "") + usd(v, d);
 const SHOW_LINES = 14;
@@ -32,24 +29,14 @@ function effectRow(name, v, base, scale) {
   const p = base ? v / base : 0;
   const w = Math.min(50, (Math.abs(p) / scale) * 50);
   const side = p < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`;
-  return `<span>${name}</span><span class="bar" aria-hidden="true"><i class="${p < 0 ? "neg" : "pos"}" style="${side}"></i></span><span class="v ${clsPct(p)}">${pctFmt(p)}</span>`;
-}
-
-/** The stopgap quarter and the full year, in dollars for this statement's year of services spread evenly. */
-function stopLine(res, sg) {
-  const base = res.totals.base;
-  const q = sg.w * (res.totals.stop - base);
-  const year = yearBlend(sg.w, res.totals.stop, res.totals.full) - base;
-  const yPct = base ? year / base : 0;
-  return `<span>${esc(sg.short)} 2027, with the stopgap</span><span class="v ${clsPct(res.pctStop)}">${pctFmt(res.pctStop)}, ${signed(q, 0)}</span>`
-    + `<span>Full year 2027</span><span class="v ${clsPct(yPct)}">${pctFmt(yPct)}, ${signed(year, 0)}</span>`;
+  return `<span>${name}</span><span class="bar" aria-hidden="true"><i class="${p < 0 ? "neg" : "pos"}" style="${side}"></i></span><span class="v ${cls(p)}">${pctFmt(p)}</span>`;
 }
 
 /**
  * state: { who, specName, locName, locKey, volumes, lines, qp, expanded }
  * res: output of pricing.statement()
  */
-export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
+export function renderStatement(state, res, { table, rbcs, cf, notes }) {
   const { who } = state;
   const head = `
   <div class="sheet-title" data-k="title"><span>MEDICARE PHYSICIAN FEE SCHEDULE: SAME SERVICES, PRICED TWO WAYS</span><span>CY2026 → CY2027</span></div>
@@ -59,13 +46,13 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
     <div class="box w2"><span class="lab">Specialty group (CMS)</span><div class="val">${esc(state.specName || "—")}</div></div>
     <div class="box"><span class="lab">Locality</span><div class="val">${esc(state.locName || "National average")}</div></div>
     <div class="box w4"><span class="lab">Volumes</span><div class="val">${esc(state.volumes || "")}</div></div>
-    <div class="box w2"><span class="lab">Conversion factor${state.qp ? " (QP)" : ""}</span><div class="val">$${cf[2026].toFixed(4)} → $${cf[2027].toFixed(4)}<small class="cf-stop">${esc(stopgap.short)} 2027, with the stopgap: $${stopgap.cf[state.qp ? "qp" : "nonqp"].toFixed(4)}</small></div></div>
+    <div class="box w2"><span class="lab">Conversion factor${state.qp ? " (QP)" : ""}</span><div class="val">$${cf[2026].toFixed(4)} → $${cf[2027].toFixed(4)}</div></div>
   </div>`;
 
   const total = res.totals.base;
   const pct = res.pct;
   const stamp = res.rows.length
-    ? `<div class="stamp ${clsPct(pct)} press" aria-hidden="true">${pct < -0.0005 ? "CUT" : pct > 0.0005 ? "RAISE" : "FLAT"} ${pctFmt(Math.abs(pct)).replace(/^[+−]/, "")}<small>2027 vs 2026</small></div>`
+    ? `<div class="stamp ${cls(pct)} press" aria-hidden="true">${pct < -0.0005 ? "CUT" : pct > 0.0005 ? "RAISE" : "FLAT"} ${pctFmt(Math.abs(pct)).replace(/^[+−]/, "")}<small>2027 vs 2026</small></div>`
     : "";
 
   const rows = state.expanded ? res.rows : res.rows.slice(0, SHOW_LINES);
@@ -76,7 +63,7 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
     const d = r.y27 - r.y26;
     const per26 = r.line.services ? r.y26 / r.line.services : 0;
     const per27 = r.line.services ? r.y27 / r.line.services : 0;
-    const how = r.how && HOW_NOTES[r.how] ? HOW_NOTES[r.how] : "";
+    const how = notes[r.how] || "";
     body += `<tr data-k="${lineKey(r.line)}">
       <td class="code">${esc(code)}</td>
       <td class="lbl">${esc(lbl) || '<span class="muted">No plain-English label yet</span>'}${sub || how ? `<small>${esc([sub, how].filter(Boolean).join(". "))}</small>` : ""}</td>
@@ -84,7 +71,7 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
       <td class="n v"><input class="svc" data-act="svc" type="number" min="0" step="1" value="${svcValue(r.line.services)}" aria-label="Services per year for ${esc(code)}"></td>
       <td class="n v hide-sm">${usd(per26)}</td>
       <td class="n v hide-sm">${usd(per27)}</td>
-      <td class="n v delta ${clsPct(per26 ? d / r.y26 : 0)}">${per26 ? pctFmt(per27 / per26 - 1) : ""}</td>
+      <td class="n v delta ${cls(per26 ? d / r.y26 : 0)}">${per26 ? pctFmt(per27 / per26 - 1) : ""}</td>
       <td class="n v ${clsUsd(d)}">${signed(d, 0)}</td>
       <td><button type="button" class="x" data-act="rm" aria-label="Remove ${esc(code)}">×</button></td>
     </tr>`;
@@ -101,7 +88,7 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
   <div class="lines-wrap" data-k="lines"><table class="lines">
     <thead><tr><th>Code</th><th>Service</th><th>Place</th><th class="n">Services a year</th><th class="n hide-sm">2026 rate</th><th class="n hide-sm">2027 rate</th><th class="n">Rate change</th><th class="n">Dollar change</th><th><span class="sr">Remove</span></th></tr></thead>
     <tbody>${body}${more}${adjRows}</tbody>
-    <tfoot><tr><td colspan="4">Total, ${res.rows.length} fee-schedule ${res.rows.length === 1 ? "line" : "lines"}</td><td class="n v hide-sm">${usd(total, 0)}</td><td class="n v hide-sm">${usd(res.totals.full, 0)}</td><td class="n v ${clsPct(pct)}">${pctFmt(pct)}</td><td class="n v ${clsUsd(res.change)}">${signed(res.change, 0)}</td><td></td></tr></tfoot>
+    <tfoot><tr><td colspan="4">Total, ${res.rows.length} fee-schedule ${res.rows.length === 1 ? "line" : "lines"}</td><td class="n v hide-sm">${usd(total, 0)}</td><td class="n v hide-sm">${usd(res.totals.full, 0)}</td><td class="n v ${cls(pct)}">${pctFmt(pct)}</td><td class="n v ${clsUsd(res.change)}">${signed(res.change, 0)}</td><td></td></tr></tfoot>
   </table></div>` : `<p class="empty" data-k="empty">No fee-schedule services yet. Add a code below, or start from a specialty.</p>`;
 
   const add = `
@@ -121,9 +108,8 @@ export function renderStatement(state, res, { table, rbcs, cf, stopgap }) {
       </div>
     </div>
     <div class="foot-total"><!--stamp-->
-      <div class="total-big ${clsPct(pct)}">${signed(res.change, 0)}</div>
-      <div class="total-sub">${pctFmt(pct)} for the same ${res.rows.length === 1 ? "service" : "services"} at final-rule 2027 rates, from ${esc(stopgap.after)}${state.who ? ", at this clinician's last reported volume" : ""}.</div>
-      <div class="total-stop">${stopLine(res, stopgap)}</div>
+      <div class="total-big ${cls(pct)}">${signed(res.change, 0)}</div>
+      <div class="total-sub">${pctFmt(pct)} for the same ${res.rows.length === 1 ? "service" : "services"} at 2027 rates${state.who ? ", at this clinician's last reported volume" : ""}.</div>
       <p style="margin:0.8rem 0 0;display:flex;gap:0.5rem;flex-wrap:wrap"><button type="button" class="btn small" data-act="share">Make a share image</button><button type="button" class="btn ghost small" data-act="link">Copy link</button></p>
     </div>
   </div>` : "";

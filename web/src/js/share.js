@@ -1,9 +1,7 @@
 // Share image: a 1200x630 PNG drawn on a canvas in the browser. Dollar amounts and names stay off it by default.
 import { pctFmt } from "./charts.js";
 
-
-
-export async function shareImage(st, res, { specName, locName, url, after }) {
+export async function shareImage(st, res, { specName, locName, url }) {
   if (!res || !res.rows.length) return;
   await document.fonts.ready;
   const W = 1200, H = 630;
@@ -52,7 +50,7 @@ export async function shareImage(st, res, { specName, locName, url, after }) {
   g.fillText(pctFmt(res.pct), 86, 320);
   g.font = "500 28px Archivo";
   g.fillStyle = ink2;
-  g.fillText(`for the same services, 2027 rates from ${after} vs 2026`, 94, 372);
+  g.fillText("for the same services, 2027 rates vs 2026", 94, 372);
 
   // the three effects
   const fx = [["Conversion factor", res.effects.cf], ["Relative values and rules", res.effects.rvu], ["Geographic indices", res.effects.gpci]];

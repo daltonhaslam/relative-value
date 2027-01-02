@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { price, statement, codeKey, floored, stopPrice, stopRatio } from "../src/js/pricing.js";
+import { price, statement, codeKey, enact } from "../src/js/pricing.js";
 
 const root = new URL("../../", import.meta.url);
 const table = JSON.parse(readFileSync(new URL("docs/data/codes.json", root)));
@@ -91,35 +91,85 @@ test("facility NA is paid at non-facility PE in both years; office keeps 2026's 
   assert.equal(feeShare("Registered Dietitian or Nutrition Professional"), 0.85);
 });
 
-test("stopgap: Jan-Mar prices are the 2027 RVUs at CMS's January conversion factors, with the 1.0 work floor kept", () => {
-  const sg = JSON.parse(readFileSync(new URL("pipeline/core/stopgap.json", root)));
+/* ---------- the rates in force: the final rule as changed by H.R. 2290 (pipeline/core/law2027.json) ---------- */
+const law = JSON.parse(readFileSync(new URL("pipeline/core/law2027.json", root)));
+const { table: now, localities } = enact({ table, localities: locs.localities }, law);
+const national = { g26: [1, 1, 1], g27: [1, 1, 1] };
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) < eps, `${msg ?? ""} got ${a}, want ${b}`);
+
+test("in force: 2027 prices use CMS's January conversion factors; 2026 and the final rule's table are untouched", () => {
+  // CMS's January 2027 file (RVU27A, 12/17/2026): $33.4002, not 32.6286 x 1.02365 = $33.4003.
+  assert.deepEqual([now.cf[2027], now.anesCf[2027]], [{ nonqp: 33.4002, qp: 33.5691 }, { nonqp: 20.5811, qp: 20.6853 }]);
+  assert.deepEqual([now.cf[2026], now.anesCf[2026]], [table.cf[2026], table.anesCf[2026]]);
+  assert.equal(table.cf[2027].nonqp, 32.6286);
+  for (const k of ["nonqp", "qp"]) {
+    near(now.cf[2027][k], table.cf[2027][k] * (1 + law.increase[k]), 1.5e-4, `cf ${k}`);
+    near(now.anesCf[2027][k], table.anesCf[2027][k] * (1 + law.increase[k]), 1.5e-4, `anesCf ${k}`);
+  }
+  const v = table.codes["99214"];
+  near(price(now, "99214", { rvuYear: 2027, pos: "O" }), (v[4] + v[5] + v[7]) * 33.4002, 1e-9);
+  near(price(now, "99214", { rvuYear: 2027, pos: "O", cfKind: "qp" }), (v[4] + v[5] + v[7]) * 33.5691, 1e-9);
+  near(price(now, "99214", { rvuYear: 2026, pos: "O" }), price(table, "99214", { rvuYear: 2026, pos: "O" }), 1e-12);
+});
+
+test("in force: the six behavioral health integration codes are paid 175% in 2027, once, and no other code is", () => {
+  const six = ["99484", "99492", "99493", "99494", "G0323", "G2214"];
+  assert.deepEqual([...law.behavioral.codes].sort(), six);
+  for (const k of six) {
+    const v = table.codes[k];
+    near(price(now, k, { rvuYear: 2027, pos: "O" }), 1.75 * (v[4] + v[5] + v[7]) * 33.4002, 1e-9, k);
+    near(price(now, k, { rvuYear: 2026, pos: "O" }), price(table, k, { rvuYear: 2026, pos: "O" }), 1e-12, `${k} in 2026`);
+    near(price(table, k, { rvuYear: 2027, pos: "O" }), (v[4] + v[5] + v[7]) * 32.6286, 1e-9, `${k} under the final rule`);
+  }
+  for (const k of Object.keys(table.codes)) {
+    if (six.includes(k)) continue;
+    const a = price(now, k, { rvuYear: 2027, pos: "O" }), b = price(table, k, { rvuYear: 2027, pos: "O" });
+    if (b) near(a / b, 33.4002 / 32.6286, 1e-12, k);
+  }
+  const line = { hcpcs: "99492", mod: "", pos: "O", services: 10 };
+  const s = statement([line], { table: now, loc: national, anesWeights: locs.anesWeights, cfKind: "nonqp" });
+  assert.equal(s.rows[0].how, "bhi");
+  near(s.rows[0].y27, 10 * price(now, "99492", { rvuYear: 2027, pos: "O" }), 1e-9);
+  // Reported on its own too: CMS's distribution bins count RVU changes, which leave the percentage out.
+  const plain = statement([line], { table: { ...now, lawPct: {} }, loc: national, anesWeights: locs.anesWeights, cfKind: "nonqp" });
+  near(s.lawExtra.full, s.totals.full - plain.totals.full, 1e-9, "lawExtra");
+  near(s.effects.rvu - s.lawExtra.rvu, plain.effects.rvu, 1e-9, "RVU change alone");
+  assert.equal(plain.lawExtra.full, 0);
+  // The percentage is a 2027 payment rule: it sits in that effect, not in the conversion factor's.
+  near(s.effects.cf / s.totals.base, 33.4002 / table.cf[2026].nonqp - 1, 1e-12);
+  near(s.effects.cf + s.effects.rvu + s.effects.gpci, s.change, 1e-9);
+});
+
+test("in force: modifier B1 and anesthesia carry the increase, and a floored locality only changes work", () => {
   const lines = [
     { hcpcs: "99214", mod: "", pos: "O", services: 1000 },
     { hcpcs: "27447", mod: "", pos: "F", services: 50 },
     { hcpcs: "G2211", mod: "", pos: "O", services: 300 },
     { hcpcs: "00142", mod: "", pos: "F", services: 20, avgAllowed: 400 },
   ];
-  // CMS's January 2027 file (RVU27A, 12/17/2026): $33.4002, not 32.6286 x 1.02365 = $33.4003.
-  assert.deepEqual([sg.cf, sg.anesCf], [{ nonqp: 33.4002, qp: 33.5691 }, { nonqp: 20.5811, qp: 20.6853 }]);
-  const v = table.codes["99214"];
-  assert.ok(Math.abs(stopPrice(table, "99214", { gpci: [1, 1, 1], pos: "O", stopgap: sg }) - (v[4] + v[5] + v[7]) * 33.4002) < 1e-9);
+  const al = locs.localities["10112-00"]; // Alabama: 2027 work GPCI below 1.0 without the floor
+  assert.ok(al.g27[0] < 1);
+  const kept = localities["10112-00"];
+  assert.deepEqual([kept.g26, kept.g27], [al.g26, [1, al.g27[1], al.g27[2]]]);
+  for (const [k, l] of Object.entries(locs.localities)) if (l.g27[0] >= 1) assert.deepEqual(localities[k].g27, l.g27);
   for (const cfKind of ["nonqp", "qp"]) {
-    const k = stopRatio(table, sg, cfKind), kAnes = stopRatio(table, sg, cfKind, true);
-    assert.ok(Math.abs(k - 1 - sg.bump[cfKind]) < 5e-6 && Math.abs(kAnes - 1 - sg.bump[cfKind]) < 5e-6, `${cfKind}: CMS's factors carry the law's percentage`);
-    const raised = (loc) => lines.reduce((sum, l) => sum + statement([l], { table, loc, anesWeights: locs.anesWeights, cfKind }).totals.full * (l.hcpcs === "00142" ? kAnes : k), 0);
-    // A locality at or above the floor in 2027: only the increase.
-    const hi = locs.localities["01182-18"] || Object.values(locs.localities).find((l) => l.g27[0] >= 1);
-    const a = statement(lines, { table, loc: hi, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
-    assert.ok(hi.g27[0] >= 1);
-    assert.ok(Math.abs(a.totals.stop - raised(hi)) < 0.01, `${cfKind}: increase only`);
-    // Alabama's 2027 work GPCI is below 1.0: the floor adds to the increase.
-    const al = locs.localities["10112-00"];
-    const b = statement(lines, { table, loc: al, anesWeights: locs.anesWeights, cfKind, stopgap: sg });
-    assert.ok(Math.abs(b.totals.stop - raised({ g26: al.g26, g27: floored(al.g27) })) < 0.01, `${cfKind}: floor and increase`);
-    assert.ok(b.totals.stop / b.totals.full > k);
+    const a = statement(lines, { table: now, loc: kept, anesWeights: locs.anesWeights, cfKind });
+    const b = statement(lines, { table, loc: kept, anesWeights: locs.anesWeights, cfKind });
+    a.rows.forEach((r, i) => {
+      const t = r.line.hcpcs === "00142" ? "anesCf" : "cf";
+      near(r.y27 / b.rows[i].y27, now[t][2027][cfKind] / table[t][2027][cfKind], 1e-12, `${r.line.hcpcs} ${cfKind}`);
+      near(r.y26, b.rows[i].y26, 1e-9, `${r.line.hcpcs} 2026`);
+    });
+    assert.ok(a.totals.full > statement(lines, { table: now, loc: al, anesWeights: locs.anesWeights, cfKind }).totals.full, "the floor adds");
   }
-  // Without ctx.stopgap nothing changes.
-  const plain = statement(lines, { table, loc: locs.localities["10112-00"], anesWeights: locs.anesWeights, cfKind: "nonqp" });
-  assert.equal(plain.totals.stop, undefined);
-  assert.equal(plain.pctStop, null);
+});
+
+test("map colors: red below zero, blue above, whatever the service's national change", async () => {
+  const { pctBins } = await import("../src/js/map.js");
+  for (const nat of [-0.1585, -0.0099, -0.0002, 0.0028, 0.124]) {
+    const b = pctBins(nat);
+    assert.equal(new Set(b.cls).size, 6, `${nat}: six shades`);
+    assert.ok(b.edges[0] < nat && b.edges[4] > nat, `${nat}: bins surround the national change`);
+    for (const d of [-0.014, -0.006, -0.001, 0.001, 0.006, 0.014]) assert.equal(b.of(nat + d)[0], nat + d < 0 ? "q" : "u", `${nat} ${d}`);
+  }
 });
