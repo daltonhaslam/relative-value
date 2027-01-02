@@ -53,7 +53,7 @@ for (let s = 0; s < 1000; s++) {
     const a = (groups[g] ||= { n: 0, base: 0, cf: 0, rvu: 0, full: 0, cut: 0 });
     a.n++; if (c === "cut") a.cut++;
     // What the law's percentage for behavioral health integration adds, on top of the usual amount.
-    const extra = res.rows.reduce((t, row) => t + (row.how === "bhi" ? row.y27 * (1 - 1 / law.behavioral.pct[2027]) : 0), 0);
+    const extra = res.lawExtra.full;
     if (extra) { nBhi++; bhi += extra; }
     for (const k of Object.keys(all)) { a[k] += res.totals[k]; all[k] += res.totals[k]; }
   }

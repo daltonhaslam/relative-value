@@ -491,8 +491,9 @@ function drawDist(key, res) {
   const s = specByKey[key] || specByKey[$("#dist-spec").value];
   if (!s || !s.dist) return;
   $("#dist-spec").value = s.key;
-  // CMS's bins measure the change in total RVUs: compare the statement's RVU-and-rules effect only.
-  const you = res && s.key === st.specKey && res.totals.cf ? binOf(res.effects.rvu / res.totals.cf) : -1;
+  // CMS's bins measure the change in total RVUs: compare the statement's RVU-and-rules effect only,
+  // without the percentage the law sets for some codes.
+  const you = res && s.key === st.specKey && res.totals.cf ? binOf((res.effects.rvu - res.lawExtra.rvu) / res.totals.cf) : -1;
   const memo = `${s.key}|${you}`;
   if (memo === drawnDist) return;
   drawnDist = memo;

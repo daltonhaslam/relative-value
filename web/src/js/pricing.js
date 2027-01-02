@@ -105,7 +105,9 @@ function priceLine(line, s, ctx) {
     if (any) return { amount: line.services * sum * share, how: "crosswalk" };
   }
   if (unit == null) return null;
-  const out = { amount: line.services * unit * share, how: lawPct(table, key, s.rvuYear) === 1 ? null : "bhi", adj: null };
+  const pct = lawPct(table, key, s.rvuYear);
+  const out = { amount: line.services * unit * share, how: pct === 1 ? null : "bhi", adj: null };
+  out.lawExtra = out.amount * (1 - 1 / pct);
   if (s.rvuYear === 2027) {
     // Modifier 25 (claims-time 20% same-day reduction): CMS's own average rate-setting factor for this
     // specialty, code and setting (2025 utilization file). Reported as its own adjustment row.
@@ -164,6 +166,7 @@ export function statement(lines, ctx) {
   const rows = [];
   const keys = Object.keys(S);
   const totals = Object.fromEntries(keys.map((k) => [k, 0]));
+  const lawExtra = { rvu: 0, full: 0 }; // what the law's percentage adds (lawPct), already in the totals
   const adj = { mod25: { y26: 0, y27: 0 } };
   if (lines.some((l) => l.hcpcs === "G2211")) ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
   const off = [];
@@ -180,12 +183,13 @@ export function statement(lines, ctx) {
       totals[k] += p[k].amount;
       if (p[k].adj) totals[k] += p[k].adj.mod25;
     }
+    for (const k of ["rvu", "full"]) lawExtra[k] += p[k].lawExtra ?? 0;
     if (p.full.adj) adj.mod25.y27 += p.full.adj.mod25;
     rows.push({ line, y26: p.base.amount, y27: p.full.amount, how: p.full.how || p.base.how });
   }
   const pct = (a, b) => (b ? a / b - 1 : 0);
   return {
-    rows, off, totals, adj,
+    rows, off, totals, adj, lawExtra,
     change: totals.full - totals.base,
     pct: pct(totals.full, totals.base),
     effects: {

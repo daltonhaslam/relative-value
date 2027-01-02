@@ -1,7 +1,7 @@
 {
  "note": "Every clinician in CMS's Provider-and-Service file with a locality and at least one fee-schedule line, priced at its own locality, non-QP CF, CMS modifier-25 factors by specialty; G2211 becomes B1 on the same visits. Rates in force (the final rule as changed by pipeline/core/law2027.json), except `rule`: the final rule's own rates. gpci = full/rvu - 1 aggregated by impact group.",
  "dataYear": 2024,
- "inputs": "a534787462ed240b",
+ "inputs": "616014e602652743",
  "floor": {
   "value": 549033371
  },

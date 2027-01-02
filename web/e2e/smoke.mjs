@@ -203,10 +203,12 @@ assert.ok(await qpBox.evaluate((el) => el.isConnected), "the sheet was patched i
 await p2.close();
 
 // 15. the rates in force: one 2027 total, CMS's January conversion factors, the 175% codes, the map's locality line
-await p.goto(`${url}?s=FAMILY%20PRACTICE&z=72201&l=99214:O:100,99492:O:10`, { waitUntil: "networkidle" });
+await p.goto(`${url}?s=FAMILY%20PRACTICE&z=72201&l=99214:O:10,99484:O:100`, { waitUntil: "networkidle" });
 await p.waitForFunction(() => /Arkansas/i.test(document.querySelector("#st-root .sheet-head")?.textContent || ""));
 assert.match(await p.textContent("#st-root .sheet-head"), /\$33\.4009 → \$33\.4002/);
-assert.match(await p.textContent(`${ROW}:has(td.code:text('99492'))`), /175% of the fee schedule amount/);
+assert.match(await p.textContent(`${ROW}:has(td.code:text('99484'))`), /175% of the fee schedule amount/);
+// The 175% isn't an RVU change, so it doesn't push "you" to the top bin of CMS's distribution.
+assert.equal(await p.$eval("#dist-fig rect.bin.you", (r) => r === [...r.parentNode.querySelectorAll("rect.bin")].at(-1)), false);
 await p.check("#st-qp");
 await p.waitForFunction(() => /\$33\.5675 → \$33\.5691/.test(document.querySelector("#st-root .sheet-head").textContent));
 await p.locator("#map").scrollIntoViewIfNeeded();

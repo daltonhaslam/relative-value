@@ -130,6 +130,11 @@ test("in force: the six behavioral health integration codes are paid 175% in 202
   const s = statement([line], { table: now, loc: national, anesWeights: locs.anesWeights, cfKind: "nonqp" });
   assert.equal(s.rows[0].how, "bhi");
   near(s.rows[0].y27, 10 * price(now, "99492", { rvuYear: 2027, pos: "O" }), 1e-9);
+  // Reported on its own too: CMS's distribution bins count RVU changes, which leave the percentage out.
+  const plain = statement([line], { table: { ...now, lawPct: {} }, loc: national, anesWeights: locs.anesWeights, cfKind: "nonqp" });
+  near(s.lawExtra.full, s.totals.full - plain.totals.full, 1e-9, "lawExtra");
+  near(s.effects.rvu - s.lawExtra.rvu, plain.effects.rvu, 1e-9, "RVU change alone");
+  assert.equal(plain.lawExtra.full, 0);
   // The percentage is a 2027 payment rule: it sits in that effect, not in the conversion factor's.
   near(s.effects.cf / s.totals.base, 33.4002 / table.cf[2026].nonqp - 1, 1e-12);
   near(s.effects.cf + s.effects.rvu + s.effects.gpci, s.change, 1e-9);
