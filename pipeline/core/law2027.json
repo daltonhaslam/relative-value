@@ -5,10 +5,10 @@
   "law": "signed 12/29/2026",
   "text": "H.R. 2290 (119th Congress), enrolled bill, signed December 29, 2026",
   "url": "https://www.govinfo.gov/content/pkg/BILLS-119hr2290enr/html/BILLS-119hr2290enr.htm",
-  "from": "2027-01-01",
   "until": "2028-01-01",
+  "_until": "The increase and the work floor both end then.",
   "increase": { "section": "Div. A §205", "nonqp": 0.02365, "qp": 0.01864 },
-  "workFloor": { "section": "Div. A §201", "until": "2028-01-01" },
+  "workFloor": { "section": "Div. A §201" },
   "behavioral": {
     "section": "Div. A §218",
     "codes": ["99484", "99492", "99493", "99494", "G2214", "G0323"],

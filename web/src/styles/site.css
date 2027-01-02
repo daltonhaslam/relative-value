@@ -343,7 +343,6 @@ section.chapter { padding: clamp(3rem, 7vw, 5.5rem) 0; border-top: 1px solid var
 .check { display: flex; gap: 0.5rem; align-items: center; font-size: 0.95rem; font-stretch: 90%; cursor: pointer; }
 .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--ink); }
 .note { font-size: 0.88rem; color: var(--ink-3); max-width: var(--measure); }
-.src { font-size: 0.82rem; color: var(--ink-3); margin-top: 0.8rem; }
 
 /* ---------- charts ---------- */
 figure { margin: 0; }

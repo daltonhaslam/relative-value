@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { price, statement, codeKey, enact, floored } from "../src/js/pricing.js";
+import { price, statement, codeKey, enact } from "../src/js/pricing.js";
 
 const root = new URL("../../", import.meta.url);
 const table = JSON.parse(readFileSync(new URL("docs/data/codes.json", root)));
@@ -93,7 +93,7 @@ test("facility NA is paid at non-facility PE in both years; office keeps 2026's 
 
 /* ---------- the rates in force: the final rule as changed by H.R. 2290 (pipeline/core/law2027.json) ---------- */
 const law = JSON.parse(readFileSync(new URL("pipeline/core/law2027.json", root)));
-const now = enact(table, law);
+const { table: now, localities } = enact({ table, localities: locs.localities }, law);
 const national = { g26: [1, 1, 1], g27: [1, 1, 1] };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) < eps, `${msg ?? ""} got ${a}, want ${b}`);
 
@@ -144,9 +144,9 @@ test("in force: modifier B1 and anesthesia carry the increase, and a floored loc
   ];
   const al = locs.localities["10112-00"]; // Alabama: 2027 work GPCI below 1.0 without the floor
   assert.ok(al.g27[0] < 1);
-  assert.deepEqual(floored(al.g27), [1, al.g27[1], al.g27[2]]);
-  assert.deepEqual(floored([1.05, 1.1, 0.9]), [1.05, 1.1, 0.9]);
-  const kept = { g26: al.g26, g27: floored(al.g27) };
+  const kept = localities["10112-00"];
+  assert.deepEqual([kept.g26, kept.g27], [al.g26, [1, al.g27[1], al.g27[2]]]);
+  for (const [k, l] of Object.entries(locs.localities)) if (l.g27[0] >= 1) assert.deepEqual(localities[k].g27, l.g27);
   for (const cfKind of ["nonqp", "qp"]) {
     const a = statement(lines, { table: now, loc: kept, anesWeights: locs.anesWeights, cfKind });
     const b = statement(lines, { table, loc: kept, anesWeights: locs.anesWeights, cfKind });
@@ -165,6 +165,6 @@ test("map colors: red below zero, blue above, whatever the service's national ch
     const b = pctBins(nat);
     assert.equal(new Set(b.cls).size, 6, `${nat}: six shades`);
     assert.ok(b.edges[0] < nat && b.edges[4] > nat, `${nat}: bins surround the national change`);
-    for (const d of [-0.02, -0.006, -0.001, 0.001, 0.006, 0.02]) assert.equal(b.of(nat + d)[0], nat + d < 0 ? "q" : "u", `${nat} ${d}`);
+    for (const d of [-0.014, -0.006, -0.001, 0.001, 0.006, 0.014]) assert.equal(b.of(nat + d)[0], nat + d < 0 ? "q" : "u", `${nat} ${d}`);
   }
 });

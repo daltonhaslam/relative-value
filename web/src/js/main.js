@@ -1,8 +1,8 @@
 import { enact, feeShare, groupShare, presetLines, statement } from "./pricing.js";
 import { lineKey, placeStatement, renderStatement, svcValue } from "./statement.js";
-import { HISTORY_COLS, distChart, esc, pctFmt, usd } from "./charts.js";
+import { HISTORY_COLS, basisLabel, distChart, esc, pctFmt, usd } from "./charts.js";
 import { npiRecord, pricingTables, zipToLocality } from "./data.js";
-import { SPEC_NAMES, impactGroup } from "./names.js";
+import { HOW_NOTES, SPEC_NAMES, impactGroup } from "./names.js";
 import { searchNames } from "./search.js";
 import { initMap } from "./map.js";
 import { shareImage } from "./share.js";
@@ -102,7 +102,7 @@ function draw({ press = false, quiet = false, refocus = null } = {}) {
   };
   const had = root.contains(document.activeElement);
   placeStatement(root, renderStatement(view, res, {
-    table: T.table, rbcs: T.rbcs, cf: { 2026: T.table.cf[2026][cfKind], 2027: T.table.cf[2027][cfKind] },
+    table: T.table, rbcs: T.rbcs, cf: { 2026: T.table.cf[2026][cfKind], 2027: T.table.cf[2027][cfKind] }, notes: { ...HOW_NOTES, bhi: boot.law.behavioral.note },
   }), { fresh: press });
   if (had && !press && !root.contains(document.activeElement)) (refocus?.() || $("#statement h2")).focus({ preventScroll: true });
   if (!quiet) {
@@ -454,7 +454,7 @@ function wireSpecChart() {
   const html = (k) => {
     const s = specByKey[k];
     return `<b>${esc(s.name)}</b><table>
-      <tr><td><b>Same services, 2027 vs 2026</b></td><td><b>${pctFmt(s.all)}</b></td></tr>
+      <tr><td><b>${esc(basisLabel(s))}</b></td><td><b>${pctFmt(s.all)}</b></td></tr>
       <tr><td>CMS's estimate (relative values)</td><td>${pctFmt(s.cms, 0)}</td></tr>
       <tr><td>2026 allowed charges</td><td>$${s.allowedMil.toLocaleString("en-US")}M</td></tr></table>
       <span class="muted">Click to load a typical practice</span>`;
@@ -577,7 +577,7 @@ function slideSpecialties() {
 }
 
 /* ---------------- start ---------------- */
-const ready = pricingTables().then(([table, m25, rbcs]) => { T = { table: enact(table, boot.law), m25, rbcs }; }); // the rates in force
+const ready = pricingTables().then(([table, m25, rbcs]) => { T = { ...enact({ table }, boot.law), m25, rbcs }; }); // the rates in force; boot.localities already are
 wireLookup();
 wireSpecChart();
 wireHistory();

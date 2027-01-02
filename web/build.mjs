@@ -2,9 +2,11 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { enact, floored, presetLines, price, statement } from "./src/js/pricing.js";
-import { esc, historyChart, historyTable, pctFmt, scroller, specialtyChart, specialtyTable, usd, waterfall, distChart } from "./src/js/charts.js";
+import { enact, presetLines, price, statement } from "./src/js/pricing.js";
+import { cls, esc, historyChart, historyTable, pctFmt, scroller, specialtyChart, specialtyTable, usd, waterfall, distChart } from "./src/js/charts.js";
 import { SPEC_NAMES } from "./src/js/names.js";
+import { pctBins } from "./src/js/map.js";
+import { inputsHash } from "../pipeline/stats/inputs.mjs";
 
 const R = (p) => new URL(`../${p}`, import.meta.url);
 const read = (p) => readFileSync(R(p), "utf8");
@@ -12,39 +14,38 @@ const json = (p) => JSON.parse(read(p));
 const SITE_URL = process.env.SITE_URL || "https://relative-value-rho.vercel.app";
 const FEEDBACK = "https://docs.google.com/forms/d/e/1FAIpQLSekdB41siZs44_4gLNBGD2OqalK2TGNk7o8Q0bHl20ggYBy_Q/viewform"
   + `?entry.2047320042=${encodeURIComponent("Relative Value")}&entry.1326474028=${encodeURIComponent(SITE_URL + "/")}`;
-const DATA_DATE = "January 1, 2027 (CY2027 PFS final rule, CMS's January 2027 rate file and H.R. 2290, signed December 29, 2026)";
+
 
 const law = json("pipeline/core/law2027.json"); // what Congress changed: its figures live there only
 const ruleCodes = json("docs/data/codes.json"), ruleLocs = json("docs/data/localities.json"); // the final rule's own 2027 rates
 // The rates in force, which everything on the page uses unless it says "final rule".
-const codes = enact(ruleCodes, law);
-const locs = { ...ruleLocs, localities: Object.fromEntries(Object.entries(ruleLocs.localities).map(([k, l]) => [k, { ...l, g27: floored(l.g27) }])) };
+const { table: codes, localities } = enact({ table: ruleCodes, localities: ruleLocs.localities }, law);
+const locs = { ...ruleLocs, localities };
 const specs = json("docs/data/specialties.json");
 const effects = json("pipeline/stats/specialty_effects.json");
 const b12 = json("pipeline/stats/cms_b12.json");
 const CFR = codes.cf[2027].nonqp / codes.cf[2026].nonqp - 1;
 
 /* ---------- the 2027 law (pipeline/core/law2027.json) ---------- */
-if (law.workFloor.until !== law.until || law.until !== "2028-01-01") throw new Error("law2027.json: the page prices one set of rates for all of 2027; these dates split the year. Rework the pricing and copy.");
+if (law.until !== "2028-01-01") throw new Error("law2027.json: the page prices one set of rates for all of 2027; this date splits the year. Rework the pricing and copy.");
 // CMS's January factors must be the final rule's raised by the law's percentage, give or take CMS's rounding.
 for (const t of ["cf", "anesCf"]) for (const k of ["nonqp", "qp"]) {
   if (Math.abs(law[t][k] - ruleCodes[t][2027][k] * (1 + law.increase[k])) > 0.00015) throw new Error(`law2027.json ${t}.${k} ${law[t][k]} isn't the 2027 factor ${ruleCodes[t][2027][k]} raised by ${law.increase[k]}.`);
 }
-if (JSON.stringify(effects.builtFor) !== JSON.stringify({ cf: law.cf, anesCf: law.anesCf, behavioral: law.behavioral })) {
-  throw new Error("pipeline/stats/specialty_effects.json was built for a different law2027.json: re-run node pipeline/stats/specialty_effects.mjs.");
-}
+if (effects.inputs !== inputsHash(law)) throw new Error("pipeline/stats/specialty_effects.json is out of date (rates, localities, pricing code or the law changed): re-run node pipeline/stats/specialty_effects.mjs.");
 // "Pub. L. 119-XXX" once posted; until then "H.R. 2290, signed 12/29/2026".
 const LAW = /^Pub\. L\./.test(law.law) ? law.law : `${law.bill}, ${law.law}`;
+const DATA_DATE = `January 1, 2027 (CY2027 PFS final rule, CMS's January 2027 rate file and ${LAW})`;
 const THROUGH = "December 31, 2027";
 const INC = pctFmt(law.increase.nonqp, 3).slice(1), INC_QP = pctFmt(law.increase.qp, 3).slice(1); // "2.365%", "1.864%"
 const BHI = law.behavioral.codes, BHI_PCT = (y) => `${Math.round(law.behavioral.pct[y] * 100)}%`;
-// The copy says the conversion factor stands still.
-if (Math.abs(CFR) > 0.0005) throw new Error("The copy says the 2027 conversion factor is the same as 2026's; with these rates it isn't. Rewrite it.");
+// SPEC_LEDE: "within a tenth of a cent".
+if (Math.abs(codes.cf[2027].nonqp - codes.cf[2026].nonqp) >= 0.001) throw new Error("The copy says the 2027 conversion factor is the same as 2026's; with these rates it isn't. Rewrite it.");
 
 /* ---------- specialty rows ---------- */
 // About half of what radiation oncologists billed in the clinician file was under codes replaced in 2026 (G6015, 77014),
 // which have no 2026 or 2027 rate: too little left to price the specialty on.
-const CMS_ONLY = "RADIATION ONCOLOGY AND RADIATION THERAPY CENTERS";
+const CMS_BASIS = new Set(["RADIATION ONCOLOGY AND RADIATION THERAPY CENTERS"]);
 const rows = specs.specialties
   .filter((s) => SPEC_NAMES[s.name])
   .map((s) => {
@@ -52,9 +53,10 @@ const rows = specs.specialties
     const anes = s.name === "ANESTHESIOLOGY" || s.name === "NURSE ANES / ANES ASST";
     const cf = anes ? codes.anesCf[2027].nonqp / codes.anesCf[2026].nonqp - 1 : CFR;
     // The same services, clinician by clinician. Where the file can't support that, CMS's figure with the other two changes.
-    const all = s.name === CMS_ONLY ? (1 + s.cms.combined) * (1 + cf) * (1 + e.gpci) - 1 : e.pct;
+    const basis = CMS_BASIS.has(s.name) ? "cms" : "services";
+    const all = basis === "cms" ? (1 + s.cms.combined) * (1 + cf) * (1 + e.gpci) - 1 : e.pct;
     return {
-      key: s.name, name: SPEC_NAMES[s.name], cms: s.cms.combined, cf, gpci: e.gpci, all,
+      key: s.name, name: SPEC_NAMES[s.name], cms: s.cms.combined, all, basis,
       allowedMil: s.allowedMil, practitionersK: s.practitionersK, dist: s.dist, preset: s.preset,
     };
   })
@@ -63,8 +65,8 @@ const rows = specs.specialties
 if (rows[0].key !== "CLINICAL SOCIAL WORKER" || rows[1].key !== "CLINICAL PSYCHOLOGIST" || rows[rows.length - 1].key !== "ORTHOPEDIC SURGERY") {
   throw new Error(`SPEC_BODY names clinical social workers and psychologists as the biggest gains and orthopedic surgery as the biggest loss; the data now has ${rows[0].key}, ${rows[1].key} first and ${rows[rows.length - 1].key} last. Update SPEC_BODY.`);
 }
-const nCut = rows.filter((r) => r.all < -0.0005).length;
-const nRaise = rows.filter((r) => r.all > 0.0005).length;
+const nCut = rows.filter((r) => cls(r.all) === "cut").length;
+const nRaise = rows.filter((r) => cls(r.all) === "raise").length;
 const pick = (k) => rows.find((r) => r.key === k);
 
 /* ---------- demo statement (typical family medicine, national) ---------- */
@@ -75,7 +77,6 @@ const fx = json("docs/data/m25.json");
 const demoRes = statement(demoLines, {
   table: codes, loc: { g26: [1, 1, 1], g27: [1, 1, 1] }, anesWeights: locs.anesWeights, cfKind: "nonqp", m25: fx.factors[DEMO_SPEC],
 });
-const cls = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
 function demoHtml() {
   let body = "";
   for (const r of demoRes.rows) {
@@ -197,6 +198,13 @@ const congressRows = [
   ["Localities with a work GPCI below 1.0", `${below} of ${nLoc}`, "None"],
   ["Six behavioral health integration codes", "Usual amount", `${BHI_PCT(2027)} of it`],
 ];
+const MAP_SERVICES = [["99214|O", "Established-patient office visit, level 4"], ["99213|O", "Established-patient office visit, level 3"], ["99232|F", "Hospital follow-up visit, level 2"], ["99284|F", "ED visit, level 4"], ["90837|O", "Psychotherapy, 60 minutes"], ["27447|F", "Total knee replacement"], ["93306|O", "Complete echocardiogram"], ["66984|F", "Cataract removal with lens implant"]];
+// The map's colors say "red is paid less, blue more": every locality must land in a bin of its own sign.
+for (const [v, label] of MAP_SERVICES) {
+  const [k, pos] = v.split("|"), chg = (a, b) => price(codes, k, { rvuYear: 2027, gpci: b, pos }) / price(codes, k, { rvuYear: 2026, gpci: a, pos }) - 1;
+  const bins = pctBins(chg());
+  for (const l of Object.values(localities)) { const c = chg(l.g26, l.g27); if (c < 0 !== (bins.of(c)[0] === "q")) throw new Error(`Map: ${label} changes ${pctFmt(c, 2)} in ${l.name}, but its bin is the other color. Rework pctBins in map.js.`); }
+}
 const copy = {
   DESCRIPTION: `Medicare's 2027 physician fee schedule pays about the same in total, but not to the same people: orthopedic surgery ${pctFmt(ortho.all)}, clinical social workers ${pctFmt(csw.all)}. See every specialty's change and price any clinician's own services and locality.`,
   HERO_DEK: `In 2027 the total barely moves, but who gets it does. Priced on what each clinician billed in ${effects.dataYear}, the ${mil(effects.clinicians)} clinicians in CMS's public file are paid <strong>${up(effects.overall.pct)}</strong> less for the same work. Orthopedic surgery loses <strong>${up(ortho.all)}</strong>, clinical social workers gain <strong>${up(csw.all)}</strong>, and <strong>${pct0(effects.cut / effects.clinicians)}</strong> of clinicians are paid less. Look anyone up.`,
@@ -205,7 +213,7 @@ const copy = {
     .map((k) => `<button type="button" class="chip" data-spec="${esc(k)}">${esc(SPEC_NAMES[k])}</button>`).join(""),
   SPEC_LEDE: `The conversion factor is the same as last year's to within a tenth of a cent. What moved is how much each service is worth, so some specialties gain what others lose.`,
   SPEC_FACTS: `Across every clinician in CMS's file, 2027 rates pay $${Math.round(-effects.overall.change / 1e6)} million (${up(effects.overall.pct)}) less a year than 2026 rates for the same services. The median clinician sees ${pctFmt(effects.pctQuantiles.median)}; the middle half run from ${pctFmt(effects.pctQuantiles.p25)} to ${pctFmt(effects.pctQuantiles.p75)}.`,
-  SPEC_GAP: `The hollow marks are CMS's own estimates, and for primary care they look better: family medicine is ${pctFmt(fam.cms, 0)} in CMS's table and ${pctFmt(fam.all)} here. Much of that gap is likely the new visit add-on, modifier B1 or B2. CMS expects it to pay about $${(b12.b12Dollars2027 / 1e9).toFixed(1)} billion. This page counts it only on visits that were billed with its predecessor, G2211, in ${effects.dataYear}. A practice that uses the add-on on more visits will do better than the figures here.`,
+  SPEC_GAP: `The hollow marks are CMS's own estimates, and for primary care they look better: family medicine is ${pctFmt(fam.cms, 0)} in CMS's table and ${pctFmt(fam.all)} here. Much of that gap is likely the new visit add-on, modifier B1 or B2. CMS expects it to pay about ${bil(b12.b12Dollars2027)}. This page counts it only on visits that were billed with its predecessor, G2211, in ${effects.dataYear}. A practice that uses the add-on on more visits will do better than the figures here.`,
   N_CUT: String(nCut),
   N_RAISE: String(nRaise),
   SPEC_BODY: `Clinical social workers (${pctFmt(csw.all)}) and psychologists (${pctFmt(psy.all)}) gain the most, from practice-expense changes and the last step of the behavioral-health work increase. Orthopedic surgery (${pctFmt(ortho.all)}) and otolaryngology (${pctFmt(ent.all)}) lose the most, from the new same-day modifier-25 reduction, the halving of the indirect practice cost index and, for joint replacement, ${/^(8|11|18)/.test(tkaPct.slice(1)) ? "an" : "a"} ${tkaPct.slice(1)} cut per case. Click a specialty to price a typical practice.`,
@@ -219,11 +227,11 @@ const copy = {
   DIST_NOTE: "These bins count relative-value changes only, before the conversion factor and geographic changes. Anesthesia services are excluded, as in CMS's file.",
   DIST_CHART: scroller(distChart(pick(DEMO_SPEC).dist, specs.bins), "Distribution chart"),
   MAP_LEDE: `Medicare adjusts every payment for local costs with three geographic indices (GPCIs), and CMS changed them for 2027 in nearly all of its ${nLoc} payment localities. The same level-4 office visit moves from ${pctFmt(moveLo.v)} in ${esc(moveLo.name)} to ${pctFmt(moveHi.v)} in ${esc(moveHi.name)}.`,
-  MAP_OPTIONS: [["99214|O", "Established-patient office visit, level 4"], ["99213|O", "Established-patient office visit, level 3"], ["99232|F", "Hospital follow-up visit, level 2"], ["99284|F", "ED visit, level 4"], ["90837|O", "Psychotherapy, 60 minutes"], ["27447|F", "Total knee replacement"], ["93306|O", "Complete echocardiogram"], ["66984|F", "Cataract removal with lens implant"]]
+  MAP_OPTIONS: MAP_SERVICES
     .map(([v, l], i) => `<option value="${v}"${i ? "" : " selected"}>${esc(l)} (${v.split("|")[0]})</option>`).join(""),
   MAP_ALT: "Map of US counties shaded by the 2026-to-2027 change in Medicare payment for the selected service in each payment locality.",
   MAP_CAPTION: `Each county takes its Medicare payment locality's rate (CMS 2026 locality-county file). 2027 GPCIs are from Addendum E of the CY2027 final rule, with work GPCIs held at the 1.0 floor Congress kept. Non-qualifying APM conversion factor.`,
-  WHY_LEDE: `Congress's one-year 2.50% increase for 2026 ended, and the final rule let the conversion factor fall ${pctFmt(cfRule / cf26 - 1, 2).slice(1)}. A new one-year increase of ${INC} puts it back almost exactly where it was. So the changes in this year's payments come from the relative values underneath.`,
+  WHY_LEDE: `Congress's one-year 2.50% increase for 2026 ended, and the final rule let the conversion factor fall ${up(cfRule / cf26 - 1, 2)}. A new one-year increase of ${INC} puts it back almost exactly where it was. So the changes in this year's payments come from the relative values underneath.`,
   WATERFALL: scroller(waterfall(steps), "Conversion factor chart"),
   WATERFALL_CAPTION: `CY2027 PFS final rule, Table D-B2; CMS's January 2027 rate file (RVU27A) for the last step. Qualifying APM participants get a +0.75% update and a ${INC_QP} increase: ${usd(codes.cf[2026].qp, 4)} to ${usd(codes.cf[2027].qp, 4)}.`,
   CONGRESS_LEDE: `The final rule's own rates would have paid ${up(effects.rule.pct)} less than 2026 for the same services. Two laws signed in December replaced them, the first through March and the second for the rest of 2027. Together they are worth about ${bil(prevented)}: ${bil(incValue)} from the ${INC} increase, $${Math.round(effects.floor.value / 1e6)} million from keeping the work GPCI floor and $${Math.round(effects.behavioral.value / 1e6)} million from the behavioral health integration rate.`,
@@ -252,9 +260,9 @@ const bootData = {
   defaultSpec: DEMO_SPEC,
   anesWeights: locs.anesWeights,
   bins: specs.bins,
-  law: { cf: law.cf, anesCf: law.anesCf, behavioral: { codes: BHI, pct: law.behavioral.pct } },
+  law: { cf: law.cf, anesCf: law.anesCf, behavioral: { codes: BHI, pct: law.behavioral.pct, note: `2027 column: ${BHI_PCT(2027)} of the fee schedule amount, per the law (${LAW}, ${law.behavioral.section})` } },
   localities: Object.fromEntries(Object.entries(locs.localities).map(([k, l]) => [k, { name: l.name, state: l.state, g26: l.g26, g27: l.g27 }])),
-  specs: rows.map((r) => ({ key: r.key, name: r.name, cms: r.cms, cf: r.cf, gpci: r.gpci, all: r.all, allowedMil: r.allowedMil, practitionersK: r.practitionersK, dist: r.dist, preset: r.preset })),
+  specs: rows.map((r) => ({ key: r.key, name: r.name, cms: r.cms, all: r.all, basis: r.basis, allowedMil: r.allowedMil, practitionersK: r.practitionersK, dist: r.dist, preset: r.preset })),
 };
 
 /* ---------- bundle ---------- */

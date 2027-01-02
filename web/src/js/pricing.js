@@ -1,7 +1,7 @@
 // Medicare PFS pricing, CY2026 vs CY2027. Pure functions: used by the page, the build and the tests.
 //
 // The 2027 rates are whatever table and localities the caller passes: the final rule's (codes.json as it is), or the
-// rates in force (enact() and floored(), from pipeline/core/law2027.json), which is what the page shows.
+// rates in force (enact(), from pipeline/core/law2027.json), which is what the page shows.
 //
 // payment = (work RVU x work GPCI + PE RVU x PE GPCI + MP RVU x MP GPCI) x conversion factor
 // Office (non-facility) lines use non-facility PE; a code with non-facility PE "NA" is paid at facility PE,
@@ -38,19 +38,22 @@ export function price(table, key, { rvuYear, gpci = NATIONAL, cfYear = rvuYear, 
 /** The share of the fee schedule amount a law sets for a code in 2027 (175% for behavioral health integration), else 1. */
 const lawPct = (table, key, rvuYear) => (rvuYear === 2027 && table.lawPct?.[key]) || 1;
 
-/**
- * The 2027 rates in force: codes.json (the final rule) as changed by pipeline/core/law2027.json. The increase comes in
- * as CMS's own January conversion factors. Pair it with localities whose 2027 GPCIs went through floored().
- */
-export const enact = (table, law) => ({
-  ...table,
-  cf: { ...table.cf, 2027: law.cf },
-  anesCf: { ...table.anesCf, 2027: law.anesCf },
-  lawPct: Object.fromEntries(law.behavioral.codes.map((k) => [k, law.behavioral.pct[2027]])),
-});
-
 /** 2027 GPCIs with the 1.0 work floor Congress kept (SSA §1848(e)(1)(E)). */
-export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
+const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
+
+/**
+ * The 2027 rates in force: the final rule's table and localities (docs/data) as changed by pipeline/core/law2027.json.
+ * The increase comes in as CMS's own January conversion factors; each 2027 work GPCI is held at the floor.
+ */
+export const enact = ({ table, localities = {} }, law) => ({
+  table: {
+    ...table,
+    cf: { ...table.cf, 2027: law.cf },
+    anesCf: { ...table.anesCf, 2027: law.anesCf },
+    lawPct: Object.fromEntries(law.behavioral.codes.map((k) => [k, law.behavioral.pct[2027]])),
+  },
+  localities: Object.fromEntries(Object.entries(localities).map(([k, l]) => [k, { ...l, g27: floored(l.g27) }])),
+});
 
 /** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend for the GPCI year. */
 function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {

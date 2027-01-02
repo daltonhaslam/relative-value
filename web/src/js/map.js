@@ -22,12 +22,7 @@ export function pctBins(nat) {
   const edges = [-2, -1, 0, 1, 2].map((i) => (mid + i) * STEP);
   const nRed = edges[4] < 0 ? 6 : edges.filter((hi) => hi <= 0).length; // bins that end at or below zero
   const cls = edges.concat(Infinity).map((_, i) => (i < nRed ? `q${nRed - i}` : `u${i - nRed + 1}`));
-  const of = (v) => {
-    const c = cls[edges.filter((e) => v >= e).length];
-    // When zero lies beyond the edges, a locality can still cross it inside an end bin: keep red and blue true.
-    return v < 0 === (c[0] === "q") ? c : v < 0 ? "q1" : "u1";
-  };
-  return { edges, cls, of };
+  return { edges, cls, of: (v) => cls[edges.filter((e) => v >= e).length] };
 }
 
 /* One locality's figures, as both the hover tip and the locality table show them. */

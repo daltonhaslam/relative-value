@@ -9,15 +9,19 @@ export const pctFmt = (v, d = 1) => {
 };
 export const usd = (v, d = 2) => `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 const lin = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
-const cls = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
+/** "cut", "raise" or "" (within 0.05% of no change). */
+export const cls = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
 
-/** rows: [{ key, name, cms, all }] sorted for display. */
+/** What a row's main figure measures. basis "cms": the clinician file can't price the specialty, so it is CMS's figure. */
+export const basisLabel = (r) => (r.basis === "cms" ? "CMS's estimate with the conversion factor and geographic changes" : "Same services, 2027 vs 2026");
+
+/** rows: [{ key, name, cms, all, basis }] sorted for display. */
 export function specialtyChart(rows, { you = null } = {}) {
   const W = 640, rowH = 23, top = 26, left = 196, right = 64;
   const H = top + rows.length * rowH + 8;
-  const vals = (r) => [r.cms, r.all];
-  const lo = Math.min(-0.1, ...rows.flatMap(vals)) - 0.005;
-  const hi = Math.max(0.12, ...rows.flatMap(vals)) + 0.005;
+  const vals = rows.flatMap((r) => [r.cms, r.all]);
+  const lo = Math.min(-0.1, ...vals) - 0.005;
+  const hi = Math.max(0.12, ...vals) + 0.005;
   const x = lin(lo, hi, left, W - right);
   const ticks = [];
   for (let t = Math.ceil(lo * 20) / 20; t <= hi; t += 0.05) ticks.push(Math.round(t * 100) / 100);
@@ -30,7 +34,7 @@ export function specialtyChart(rows, { you = null } = {}) {
   rows.forEach((r, i) => {
     const y = top + i * rowH + rowH / 2;
     const c = cls(r.all);
-    s += `<g class="spec-row${r.key === you ? " you" : ""}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)}: ${pctFmt(r.all)} for the same services; CMS table ${pctFmt(r.cms, 0)}">`;
+    s += `<g class="spec-row${r.key === you ? " you" : ""}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)}: ${pctFmt(r.all)}, ${esc(basisLabel(r))}; CMS table ${pctFmt(r.cms, 0)}">`;
     s += `<rect class="hit" x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}"/>`;
     s += `<text class="name" x="${left - 12}" y="${y + 4}" text-anchor="end">${esc(r.name)}</text>`;
     s += `<line class="link" x1="${x(r.cms)}" x2="${x(r.all)}" y1="${y}" y2="${y}" style="--i:${i}"/>`;
@@ -47,7 +51,7 @@ export const scroller = (svg, label) => `<div class="chart-scroll" data-label="$
 
 export function specialtyTable(rows) {
   let s = `<details class="note"><summary>Table: every specialty</summary><table class="lines"><thead><tr><th>Specialty</th><th class="n">Same services, 2027 vs 2026</th><th class="n">CMS table</th></tr></thead><tbody>`;
-  for (const r of rows) s += `<tr><td>${esc(r.name)}</td><td class="n v">${pctFmt(r.all)}</td><td class="n v">${pctFmt(r.cms, 0)}</td></tr>`;
+  for (const r of rows) s += `<tr><td>${esc(r.name)}${r.basis === "cms" ? `<small> (${esc(basisLabel(r))})</small>` : ""}</td><td class="n v">${pctFmt(r.all)}</td><td class="n v">${pctFmt(r.cms, 0)}</td></tr>`;
   return s + `</tbody></table></details>`;
 }
 
