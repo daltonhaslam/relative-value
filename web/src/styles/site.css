@@ -163,6 +163,7 @@ p { max-width: var(--measure); margin: 0 0 1em; }
 /* The Jan-Mar stopgap: a claim-form box under the dek, same red rule and label as the lookup. */
 .stopgap { margin-top: 1.4rem; max-width: 34rem; padding: 1.5rem 0.9rem 0.8rem; }
 .stopgap p { margin: 0; font-size: 0.98rem; line-height: 1.5; color: var(--ink-2); }
+.stopgap p + p { margin-top: 0.6rem; }
 .stopgap p strong { color: var(--ink); font-weight: 650; }
 .stopgap .src { margin-top: 0.5rem; font-size: 0.8rem; }
 .lookup .row { display: grid; grid-template-columns: 1fr auto; }
