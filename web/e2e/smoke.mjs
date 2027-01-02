@@ -202,16 +202,24 @@ await p2.waitForFunction(() => document.querySelectorAll("#st-root .sheet").leng
 assert.ok(await qpBox.evaluate((el) => el.isConnected), "the sheet was patched in place, not rebuilt");
 await p2.close();
 
-// 15. the Jan-Mar stopgap: the statement's quarter and full-year line, the QP conversion factor, the map's locality line
-await p.goto(`${url}?s=FAMILY%20PRACTICE&z=72201`, { waitUntil: "networkidle" });
+// 15. the rates in force: one 2027 total, CMS's January conversion factors, the 175% codes, the map's locality line
+await p.goto(`${url}?s=FAMILY%20PRACTICE&z=72201&l=99214:O:100,99492:O:10`, { waitUntil: "networkidle" });
 await p.waitForFunction(() => /Arkansas/i.test(document.querySelector("#st-root .sheet-head")?.textContent || ""));
-assert.match(await p.textContent("#st-root .total-stop"), /^Jan–Mar 2027, with the stopgap[−+]\d+\.\d%, [−+]\$[\d,]+Full year 2027[−+]\d+\.\d%, [−+]\$[\d,]+$/);
-assert.match(await p.textContent("#st-root .cf-stop"), /\$33\.4002$/);
+assert.match(await p.textContent("#st-root .sheet-head"), /\$33\.4009 → \$33\.4002/);
+assert.match(await p.textContent(`${ROW}:has(td.code:text('99492'))`), /175% of the fee schedule amount/);
 await p.check("#st-qp");
-await p.waitForFunction(() => /\$33\.5691$/.test(document.querySelector("#st-root .cf-stop").textContent));
+await p.waitForFunction(() => /\$33\.5675 → \$33\.5691/.test(document.querySelector("#st-root .sheet-head").textContent));
 await p.locator("#map").scrollIntoViewIfNeeded();
-await p.waitForFunction(() => /with the stopgap \([−+]\d/.test(document.querySelector("#map-you").textContent));
-await p.locator("#map").screenshot({ path: `${shots}/map-stopgap.png` });
+await p.waitForFunction(() => /^Your locality, .+ in 2026, \$[\d.,]+ in 2027 \([−+]?\d/.test(document.querySelector("#map-you").textContent));
+// The map colors by sign: a service cut everywhere has no blue, one raised everywhere has no red.
+const shades = () => p.$$eval("#map-root path.c", (x) => [...new Set(x.map((e) => e.getAttribute("class").split(" ")[1][0]))].sort().join(""));
+await p.selectOption("#map-code", "27447|F");
+assert.equal((await shades()).replace("n", ""), "q");
+await p.selectOption("#map-code", "90837|O");
+assert.equal((await shades()).replace("n", ""), "u");
+await p.selectOption("#map-code", "99214|O");
+await p.locator("#map").screenshot({ path: `${shots}/map-office-visit.png` });
+assert.doesNotMatch(await p.textContent("main"), /stopgap|Jan–Mar|from April 1|[Ff]ull year|not rebuilt/);
 
 await b.close();
 assert.deepEqual(errors, []);

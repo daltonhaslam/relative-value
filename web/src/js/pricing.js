@@ -1,5 +1,8 @@
 // Medicare PFS pricing, CY2026 vs CY2027. Pure functions: used by the page, the build and the tests.
 //
+// The 2027 rates are whatever table and localities the caller passes: the final rule's (codes.json as it is), or the
+// rates in force (enact() and floored(), from pipeline/core/law2027.json), which is what the page shows.
+//
 // payment = (work RVU x work GPCI + PE RVU x PE GPCI + MP RVU x MP GPCI) x conversion factor
 // Office (non-facility) lines use non-facility PE; a code with non-facility PE "NA" is paid at facility PE,
 // and a code with facility PE "NA" is paid at non-facility PE.
@@ -29,8 +32,25 @@ const NATIONAL = [1, 1, 1];
 export function price(table, key, { rvuYear, gpci = NATIONAL, cfYear = rvuYear, pos = "O", cfKind = "nonqp" }) {
   const v = rvus(table, key, rvuYear, pos);
   if (!v) return null;
-  return (v.w * gpci[0] + v.pe * gpci[1] + v.mp * gpci[2]) * table.cf[cfYear][cfKind];
+  return (v.w * gpci[0] + v.pe * gpci[1] + v.mp * gpci[2]) * table.cf[cfYear][cfKind] * lawPct(table, key, rvuYear);
 }
+
+/** The share of the fee schedule amount a law sets for a code in 2027 (175% for behavioral health integration), else 1. */
+const lawPct = (table, key, rvuYear) => (rvuYear === 2027 && table.lawPct?.[key]) || 1;
+
+/**
+ * The 2027 rates in force: codes.json (the final rule) as changed by pipeline/core/law2027.json. The increase comes in
+ * as CMS's own January conversion factors. Pair it with localities whose 2027 GPCIs went through floored().
+ */
+export const enact = (table, law) => ({
+  ...table,
+  cf: { ...table.cf, 2027: law.cf },
+  anesCf: { ...table.anesCf, 2027: law.anesCf },
+  lawPct: Object.fromEntries(law.behavioral.codes.map((k) => [k, law.behavioral.pct[2027]])),
+});
+
+/** 2027 GPCIs with the 1.0 work floor Congress kept (SSA §1848(e)(1)(E)). */
+export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
 
 /** Anesthesia conversion factor for a locality: national anesthesia CF x CMS's locality blend for the GPCI year. */
 function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {
@@ -46,32 +66,8 @@ function anesCf(table, weights, gpci, gpciYear, year, cfKind = "nonqp") {
  * ctx:  { table, loc: {g26, g27}, anesWeights, cfKind, m25, aco, share }  (m25: CMS factors for one specialty)
  */
 function priceLine(line, s, ctx) {
-  const out = priceLineAt(line, s, ctx);
-  // The stopgap raises every fee schedule amount by one percentage (SSA §1848(t)), modifier-25 reduction included.
-  const k = s.stopgap ? stopRatio(ctx.table, ctx.stopgap, ctx.cfKind, isAnesthesia(line.hcpcs)) : 1;
-  if (!out || k === 1) return out;
-  return { ...out, amount: out.amount * k, adj: out.adj && { mod25: out.adj.mod25 * k } };
-}
-
-/** 2027 GPCIs with the 1.0 work floor kept (SSA §1848(e)(1)(E), extended by the stopgap). */
-export const floored = (g) => [Math.max(1, g[0]), g[1], g[2]];
-
-/** CMS's January 2027 conversion factor over the final rule's: the stopgap's percentage, as CMS's file carries it. */
-export const stopRatio = (table, stopgap, cfKind, anesthesia = false) =>
-  (anesthesia ? stopgap.anesCf[cfKind] / table.anesCf[2027][cfKind] : stopgap.cf[cfKind] / table.cf[2027][cfKind]);
-
-/** One service's stopgap price at a locality's 2027 GPCIs: CMS's January conversion factor, work floor kept. */
-export function stopPrice(table, key, { gpci, pos, cfKind = "nonqp", stopgap }) {
-  const p = price(table, key, { rvuYear: 2027, gpci: floored(gpci), pos, cfKind });
-  return p == null ? null : p * stopRatio(table, stopgap, cfKind);
-}
-
-/** A full-year figure: the stopgap's share of the year (w) at its value, the rest at the final rule's. */
-export const yearBlend = (w, stop, full) => w * stop + (1 - w) * full;
-
-function priceLineAt(line, s, ctx) {
   const { table, loc, cfKind } = ctx;
-  const gpci = s.gpciYear === 2026 ? loc.g26 : s.stopgap ? floored(loc.g27) : loc.g27;
+  const gpci = s.gpciYear === 2026 ? loc.g26 : loc.g27;
   const key = codeKey(line.hcpcs, line.mod);
   const share = ctx.share ?? 1; // statutory share of the fee schedule (NP/PA 85%, LCSW and counselors 75%)
 
@@ -106,7 +102,7 @@ function priceLineAt(line, s, ctx) {
     if (any) return { amount: line.services * sum * share, how: "crosswalk" };
   }
   if (unit == null) return null;
-  const out = { amount: line.services * unit * share, how: null, adj: null };
+  const out = { amount: line.services * unit * share, how: lawPct(table, key, s.rvuYear) === 1 ? null : "bhi", adj: null };
   if (s.rvuYear === 2027) {
     // Modifier 25 (claims-time 20% same-day reduction): CMS's own average rate-setting factor for this
     // specialty, code and setting (2025 utilization file). Reported as its own adjustment row.
@@ -155,9 +151,6 @@ const S = {
   cf: { rvuYear: 2026, gpciYear: 2026, cfYear: 2027 },
   rvu: { rvuYear: 2027, gpciYear: 2026, cfYear: 2027 },
   full: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027 },
-  // Jan-Mar 2027 under the stopgap (ctx.stopgap: { cf, anesCf }, each { nonqp, qp }): 2027 rates at CMS's
-  // January conversion factors, with the work GPCI floor kept. Only priced when ctx.stopgap is set; "full" stays the final-rule rate.
-  stop: { rvuYear: 2027, gpciYear: 2027, cfYear: 2027, stopgap: true },
 };
 
 /**
@@ -166,7 +159,7 @@ const S = {
  */
 export function statement(lines, ctx) {
   const rows = [];
-  const keys = Object.keys(S).filter((k) => k !== "stop" || ctx.stopgap);
+  const keys = Object.keys(S);
   const totals = Object.fromEntries(keys.map((k) => [k, 0]));
   const adj = { mod25: { y26: 0, y27: 0 } };
   if (lines.some((l) => l.hcpcs === "G2211")) ctx = { ...ctx, emMix27: emMix27(ctx.table, lines) };
@@ -192,7 +185,6 @@ export function statement(lines, ctx) {
     rows, off, totals, adj,
     change: totals.full - totals.base,
     pct: pct(totals.full, totals.base),
-    pctStop: ctx.stopgap ? pct(totals.stop, totals.base) : null,
     effects: {
       cf: totals.cf - totals.base,
       rvu: totals.rvu - totals.cf,

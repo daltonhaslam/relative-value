@@ -67,7 +67,7 @@
    "url": "https://www.cms.gov/files/zip/rvu27a-updated-12-17-2026.zip",
    "sha256": "7e6f24001f3c96e71db07073796121f74be303a4b8abad227313d7f8a70c87bb",
    "retrieved": "2026-12-26",
-   "note": "The January 2027 conversion factors with the stopgap (pipeline/core/stopgap.json cf, anesCf). RVUs and GPCIs match docs/data"
+   "note": "The January 2027 conversion factors with Congress's increase (pipeline/core/law2027.json cf, anesCf). RVUs and GPCIs match docs/data"
   }
  ],
  "seeAlso": [

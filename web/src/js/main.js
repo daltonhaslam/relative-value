@@ -1,4 +1,4 @@
-import { feeShare, groupShare, presetLines, statement } from "./pricing.js";
+import { enact, feeShare, groupShare, presetLines, statement } from "./pricing.js";
 import { lineKey, placeStatement, renderStatement, svcValue } from "./statement.js";
 import { HISTORY_COLS, distChart, esc, pctFmt, usd } from "./charts.js";
 import { npiRecord, pricingTables, zipToLocality } from "./data.js";
@@ -76,7 +76,6 @@ function compute() {
     m25: T.m25.factors[st.specKey] || null,
     aco: st.aco,
     share: st.who ? feeShare(st.who.type) : groupShare(st.specKey),
-    stopgap: boot.stopgap,
   };
   return { res: statement(st.lines, ctx), cfKind, loc };
 }
@@ -103,12 +102,12 @@ function draw({ press = false, quiet = false, refocus = null } = {}) {
   };
   const had = root.contains(document.activeElement);
   placeStatement(root, renderStatement(view, res, {
-    table: T.table, rbcs: T.rbcs, cf: { 2026: T.table.cf[2026][cfKind], 2027: T.table.cf[2027][cfKind] }, stopgap: boot.stopgap,
+    table: T.table, rbcs: T.rbcs, cf: { 2026: T.table.cf[2026][cfKind], 2027: T.table.cf[2027][cfKind] },
   }), { fresh: press });
   if (had && !press && !root.contains(document.activeElement)) (refocus?.() || $("#statement h2")).focus({ preventScroll: true });
   if (!quiet) {
     announce(res.rows.length
-      ? `Statement updated: ${pctFmt(res.pct)}, ${res.change > 0 ? "+" : ""}${usd(res.change, 0)} for the same services at final-rule 2027 rates; ${boot.stopgap.short}, with the stopgap, ${pctFmt(res.pctStop)}.`
+      ? `Statement updated: ${pctFmt(res.pct)}, ${res.change > 0 ? "+" : ""}${usd(res.change, 0)} for the same services at 2027 rates.`
       : "Statement updated: no fee-schedule services.", "total");
   }
   if (!press) root.querySelector(".stamp")?.classList.remove("press");
@@ -292,7 +291,7 @@ function wireStatement() {
     if (act === "link") {
       try { await navigator.clipboard.writeText(location.href); toast("Link copied"); } catch { toast("Copy the address bar to share this statement"); }
     }
-    if (act === "share") shareImage(st, st.last, { specName: SPEC_NAMES[st.specKey] || "", locName: locFor(st.locKey).name, url: boot.siteUrl, after: boot.stopgap.after });
+    if (act === "share") shareImage(st, st.last, { specName: SPEC_NAMES[st.specKey] || "", locName: locFor(st.locKey).name, url: boot.siteUrl });
     if (act === "add") addCode(b.dataset.code);
   });
   root.addEventListener("change", (e) => {
@@ -455,12 +454,8 @@ function wireSpecChart() {
   const html = (k) => {
     const s = specByKey[k];
     return `<b>${esc(s.name)}</b><table>
-      <tr><td>CMS impact table (RVUs only)</td><td>${pctFmt(s.cms, 0)}</td></tr>
-      <tr><td>Conversion factor</td><td>${pctFmt(s.cf)}</td></tr>
-      <tr><td>Geographic indices</td><td>${pctFmt(s.gpci)}</td></tr>
-      <tr><td><b>Per service, from ${esc(boot.stopgap.after)}</b></td><td><b>${pctFmt(s.all)}</b></td></tr>
-      <tr><td>${esc(boot.stopgap.short)}, with the stopgap</td><td>${pctFmt(s.stop)}</td></tr>
-      <tr><td>Full year 2027</td><td>${pctFmt(s.year)}</td></tr>
+      <tr><td><b>Same services, 2027 vs 2026</b></td><td><b>${pctFmt(s.all)}</b></td></tr>
+      <tr><td>CMS's estimate (relative values)</td><td>${pctFmt(s.cms, 0)}</td></tr>
       <tr><td>2026 allowed charges</td><td>$${s.allowedMil.toLocaleString("en-US")}M</td></tr></table>
       <span class="muted">Click to load a typical practice</span>`;
   };
@@ -582,7 +577,7 @@ function slideSpecialties() {
 }
 
 /* ---------------- start ---------------- */
-const ready = pricingTables().then(([table, m25, rbcs]) => { T = { table, m25, rbcs }; });
+const ready = pricingTables().then(([table, m25, rbcs]) => { T = { table: enact(table, boot.law), m25, rbcs }; }); // the rates in force
 wireLookup();
 wireSpecChart();
 wireHistory();

@@ -3,22 +3,25 @@
 
 const ENT = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ENT[c]);
-export const pctFmt = (v, d = 1) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v * 100).toFixed(d)}%`;
+export const pctFmt = (v, d = 1) => {
+  const a = Math.abs(v * 100).toFixed(d);
+  return `${Number(a) === 0 ? "" : v > 0 ? "+" : "−"}${a}%`; // a change that rounds to zero has no sign
+};
 export const usd = (v, d = 2) => `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 const lin = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
 const cls = (v) => (v < -0.0005 ? "cut" : v > 0.0005 ? "raise" : "");
 
 /** rows: [{ key, name, cms, all }] sorted for display. */
-export function specialtyChart(rows, { you = null, stopLabel = "" } = {}) {
+export function specialtyChart(rows, { you = null } = {}) {
   const W = 640, rowH = 23, top = 26, left = 196, right = 64;
   const H = top + rows.length * rowH + 8;
-  const vals = (r) => [r.cms, r.all, ...(r.stop == null ? [] : [r.stop])];
+  const vals = (r) => [r.cms, r.all];
   const lo = Math.min(-0.1, ...rows.flatMap(vals)) - 0.005;
   const hi = Math.max(0.12, ...rows.flatMap(vals)) + 0.005;
   const x = lin(lo, hi, left, W - right);
   const ticks = [];
   for (let t = Math.ceil(lo * 20) / 20; t <= hi; t += 0.05) ticks.push(Math.round(t * 100) / 100);
-  let s = `<svg class="chart specchart" viewBox="0 0 ${W} ${H}" role="group" aria-labelledby="spec-t spec-d"><title id="spec-t">2027 change in Medicare payment per service, by specialty</title><desc id="spec-d">For each specialty, CMS's relative-value-only impact and the full change including the conversion factor and geographic changes. A table version follows the chart.</desc>`;
+  let s = `<svg class="chart specchart" viewBox="0 0 ${W} ${H}" role="group" aria-labelledby="spec-t spec-d"><title id="spec-t">2027 change in Medicare payment per service, by specialty</title><desc id="spec-d">For each specialty, the change for the same services at 2026 and 2027 rates, and CMS's own estimate. A table version follows the chart.</desc>`;
   s += `<g class="axis">`;
   for (const t of ticks) {
     s += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${H - 4}" ${t === 0 ? 'class="zero"' : ""}/><text x="${x(t)}" y="${top - 11}" text-anchor="middle">${t === 0 ? "0" : pctFmt(t, 0)}</text>`;
@@ -27,14 +30,11 @@ export function specialtyChart(rows, { you = null, stopLabel = "" } = {}) {
   rows.forEach((r, i) => {
     const y = top + i * rowH + rowH / 2;
     const c = cls(r.all);
-    s += `<g class="spec-row${r.key === you ? " you" : ""}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)}: ${pctFmt(r.all)} with the conversion factor; CMS table ${pctFmt(r.cms, 0)}${r.stop == null ? "" : `; ${stopLabel} with the stopgap ${pctFmt(r.stop)}`}">`;
+    s += `<g class="spec-row${r.key === you ? " you" : ""}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-label="${esc(r.name)}: ${pctFmt(r.all)} for the same services; CMS table ${pctFmt(r.cms, 0)}">`;
     s += `<rect class="hit" x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}"/>`;
     s += `<text class="name" x="${left - 12}" y="${y + 4}" text-anchor="end">${esc(r.name)}</text>`;
     s += `<line class="link" x1="${x(r.cms)}" x2="${x(r.all)}" y1="${y}" y2="${y}" style="--i:${i}"/>`;
     s += `<circle class="cms" cx="${x(r.cms)}" cy="${y}" r="4.5"/>`;
-    // Jan-Mar with the stopgap: a small down-pointing triangle just above the row's line, so it stays readable
-    // where it lands on the hollow mark (the increase roughly cancels the conversion factor cut).
-    if (r.stop != null) s += `<path class="stop" d="M${(x(r.stop) - 4).toFixed(1)},${y - 10.5}h8l-4,6z"/>`;
     s += `<circle class="all ${c}" cx="${x(r.all)}" cy="${y}" r="5.5" style="--dx:${(x(r.cms) - x(r.all)).toFixed(1)}px;--i:${i}"/>`;
     s += `<text class="num ${c}" x="${W - 2}" y="${y + 4}" text-anchor="end" style="--i:${i}">${pctFmt(r.all)}</text>`;
     s += `</g>`;
@@ -45,10 +45,9 @@ export function specialtyChart(rows, { you = null, stopLabel = "" } = {}) {
 /** On narrow screens a chart keeps its drawn size inside this sideways-scrolling wrapper; while it scrolls, main.js makes it a named, focusable region. */
 export const scroller = (svg, label) => `<div class="chart-scroll" data-label="${esc(label)}">${svg}</div>`;
 
-export function specialtyTable(rows, { stopLabel = "", after = "" } = {}) {
-  const stop = rows.some((r) => r.stop != null);
-  let s = `<details class="note"><summary>Table: every specialty</summary><table class="lines"><thead><tr><th>Specialty</th><th class="n">CMS table</th><th class="n">With CF and GPCI${stop ? ` (from ${esc(after)})` : ""}</th>${stop ? `<th class="n">${esc(stopLabel)}, with the stopgap</th><th class="n">Full year</th>` : ""}</tr></thead><tbody>`;
-  for (const r of rows) s += `<tr><td>${esc(r.name)}</td><td class="n v">${pctFmt(r.cms, 0)}</td><td class="n v">${pctFmt(r.all)}</td>${stop ? `<td class="n v">${pctFmt(r.stop)}</td><td class="n v">${pctFmt(r.year)}</td>` : ""}</tr>`;
+export function specialtyTable(rows) {
+  let s = `<details class="note"><summary>Table: every specialty</summary><table class="lines"><thead><tr><th>Specialty</th><th class="n">Same services, 2027 vs 2026</th><th class="n">CMS table</th></tr></thead><tbody>`;
+  for (const r of rows) s += `<tr><td>${esc(r.name)}</td><td class="n v">${pctFmt(r.all)}</td><td class="n v">${pctFmt(r.cms, 0)}</td></tr>`;
   return s + `</tbody></table></details>`;
 }
 
@@ -69,7 +68,8 @@ export function waterfall(steps) {
   const x = lin(lo, hi, left, W - right);
   let s = `<svg class="chart waterfall" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="wf-t"><title id="wf-t">How the 2027 conversion factor was built from the 2026 one</title><g class="axis">`;
   for (let t = lo; t <= hi + 1e-9; t += 0.2) {
-    s += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 4}" y2="${H - 18}"/><text x="${x(t)}" y="${H - 4}" text-anchor="middle">$${t.toFixed(2)}</text>`;
+    s += `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 4}" y2="${H - 18}"/>`;
+    if (t > lo) s += `<text x="${x(t)}" y="${H - 4}" text-anchor="middle">$${t.toFixed(2)}</text>`; // the first is named by "axis starts at"
   }
   s += `</g>`;
   steps.forEach((st, i) => {

@@ -1,7 +1,7 @@
 // County map: every county takes its Medicare payment locality's rate for one service.
 // Geometry is us-atlas counties-albers-10m (already projected to 975x610), so paths are planar.
 import { feature } from "topojson-client";
-import { price, stopPrice } from "./pricing.js";
+import { price } from "./pricing.js";
 import { esc, pctFmt, usd } from "./charts.js";
 import { load } from "./data.js";
 
@@ -14,18 +14,25 @@ function d(geom) {
   return "";
 }
 
-// Bins are anchored to the service's national change, so the map shows where geography adds to the cut.
-const OFFSETS = [0.005, 0, -0.005, -0.01, -0.015];
-function pctClass(v, nat) {
-  if (v > 0.0005) return "qr";
-  let i = 0;
-  while (i < OFFSETS.length && v < nat + OFFSETS[i]) i++;
-  return `q${i + 1}`; // q1 = better than national, q6 = 1.5+ points worse
+/* Six bins half a point wide, centered on the service's national change and snapped to half points, so that zero is
+   always an edge: red bins are paid less than in 2026, blue bins more, darkest furthest from zero. Worst first. */
+const STEP = 0.005;
+export function pctBins(nat) {
+  const mid = Math.round(nat / STEP);
+  const edges = [-2, -1, 0, 1, 2].map((i) => (mid + i) * STEP);
+  const nRed = edges[4] < 0 ? 6 : edges.filter((hi) => hi <= 0).length; // bins that end at or below zero
+  const cls = edges.concat(Infinity).map((_, i) => (i < nRed ? `q${nRed - i}` : `u${i - nRed + 1}`));
+  const of = (v) => {
+    const c = cls[edges.filter((e) => v >= e).length];
+    // When zero lies beyond the edges, a locality can still cross it inside an end bin: keep red and blue true.
+    return v < 0 === (c[0] === "q") ? c : v < 0 ? "q1" : "u1";
+  };
+  return { edges, cls, of };
 }
 
 /* One locality's figures, as both the hover tip and the locality table show them. */
-const locCols = (sg) => ["2026", `${esc(sg.short)} 2027, with the stopgap`, `2027, from ${esc(sg.after)}`, `Change, from ${esc(sg.after)}`, "Work GPCI"];
-const locCells = (v, l) => [...(v ? [usd(v.a), `${usd(v.q)} (${pctFmt(v.q / v.a - 1)})`, usd(v.b), pctFmt(v.pct)] : ["—", "—", "—", "—"]), `${l.g26[0].toFixed(3)} → ${l.g27[0].toFixed(3)}`];
+const LOC_COLS = ["2026", "2027", "Change", "Work GPCI", "Practice-expense GPCI"];
+const locCells = (v, l) => [...(v ? [usd(v.a), usd(v.b), pctFmt(v.pct)] : ["—", "—", "—"]), ...[0, 1].map((i) => `${l.g26[i].toFixed(3)} → ${l.g27[i].toFixed(3)}`)];
 
 export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   const root = document.getElementById("map-root");
@@ -41,8 +48,6 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
   let youLoc = null;
   let tableCode = null; // the service the locality table was last built for
   const tableBox = tableEl.closest("details");
-  const sg = boot.stopgap;
-  const LOC_COLS = locCols(sg);
   const locRows = Object.entries(boot.localities).sort(([, a], [, b]) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name));
 
   function stats() {
@@ -53,26 +58,25 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
     for (const [k, l] of Object.entries(boot.localities)) {
       const a = price(table, key, { rvuYear: 2026, gpci: l.g26, pos });
       const b = price(table, key, { rvuYear: 2027, gpci: l.g27, pos });
-      // q: Jan-Mar under the stopgap (its increase, with the work floor kept). The map itself shows b, the final rule.
-      vals[k] = a && b ? { a, b, pct: b / a - 1, q: stopPrice(table, key, { gpci: l.g27, pos, stopgap: sg }) } : null;
+      vals[k] = a && b ? { a, b, pct: b / a - 1 } : null;
     }
     const usdVals = Object.values(vals).filter(Boolean).map((v) => v.b).sort((x, y) => x - y);
     const q = (p) => usdVals[Math.min(usdVals.length - 1, Math.floor(p * usdVals.length))];
     const nat = price(table, key, { rvuYear: 2027, pos }) / price(table, key, { rvuYear: 2026, pos }) - 1;
-    cache = { code, nat, priced: Number.isFinite(nat) && usdVals.length > 0, usdEdges: [q(1 / 6), q(2 / 6), q(3 / 6), q(4 / 6), q(5 / 6)], usdLo: usdVals[0], usdHi: usdVals[usdVals.length - 1] };
+    cache = { code, nat, bins: pctBins(nat), priced: Number.isFinite(nat) && usdVals.length > 0, usdEdges: [q(1 / 6), q(2 / 6), q(3 / 6), q(4 / 6), q(5 / 6)], usdLo: usdVals[0], usdHi: usdVals[usdVals.length - 1] };
     return cache;
   }
 
   // Needs only the pricing table: the scale, the "your locality" line and the table work even if the map geometry fails.
   function paint() {
-    const { nat, priced, usdEdges, usdLo, usdHi } = stats();
+    const { nat, bins, priced, usdEdges, usdLo, usdHi } = stats();
     const meas = measSel.value;
     youLoc = getYou();
     for (const [loc, ps] of byLoc || []) {
       const v = vals[loc];
       let c = "qn";
       if (v) {
-        if (meas === "pct") c = pctClass(v.pct, nat);
+        if (meas === "pct") c = bins.of(v.pct);
         else { let i = 0; while (i < usdEdges.length && v.b >= usdEdges[i]) i++; c = `u${i + 1}`; }
       }
       const cl = `c ${c}${loc === youLoc ? " you" : ""}`;
@@ -83,7 +87,7 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
     if (!priced) {
       scale.innerHTML = `<span class="muted">CMS publishes no national price for this service in both 2026 and 2027.</span>`;
     } else if (meas === "pct") {
-      scale.innerHTML = `<span>${pctFmt(nat + OFFSETS[0], 1)} or better</span><span class="ramp">${[1, 2, 3, 4, 5, 6].map((i) => `<i class="sw q${i}"></i>`).join("")}</span><span>${pctFmt(nat + OFFSETS[4], 1)} or worse</span><span class="muted">National change for this service: ${pctFmt(nat, 1)}. Steps every half point.</span>`;
+      scale.innerHTML = `<span>below ${pctFmt(bins.edges[0])}</span><span class="ramp">${bins.cls.map((c) => `<i class="sw ${c}"></i>`).join("")}</span><span>${pctFmt(bins.edges[4])} or above</span><span class="muted">National change for this service: ${pctFmt(nat)}. Steps of half a point; red is paid less than in 2026, blue more.</span>`;
     } else {
       scale.innerHTML = `<span>${usd(usdLo)}</span><span class="ramp">${[1, 2, 3, 4, 5, 6].map((i) => `<i class="sw u${i}"></i>`).join("")}</span><span>${usd(usdHi)}</span><span class="muted">2027 payment, in sixths of localities</span>`;
     }
@@ -103,7 +107,7 @@ export function initMap({ boot, getTable, getYou, showTip, hideTip }) {
     const v = vals[youLoc];
     youEl.textContent = !cache.priced ? "" // the scale says there is no price
       : !l ? "Enter a practice ZIP code in the statement above to see your own locality's rates here."
-      : v ? `Your locality, ${l.name}, ${l.state}: ${usd(v.a)} in 2026; ${usd(v.q)} in ${sg.short} 2027 with the stopgap (${pctFmt(v.q / v.a - 1)}); ${usd(v.b)} from ${sg.after} (${pctFmt(v.pct)}). National change from ${sg.after}: ${pctFmt(cache.nat)}.`
+      : v ? `Your locality, ${l.name}, ${l.state}: ${usd(v.a)} in 2026, ${usd(v.b)} in 2027 (${pctFmt(v.pct)}). National change: ${pctFmt(cache.nat)}.`
       : `CMS publishes no price for this service in your locality, ${l.name}, ${l.state}.`;
   }
 

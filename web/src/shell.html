@@ -43,7 +43,6 @@
       <p class="byline">Built by <a href="https://www.linkedin.com/in/dalton-haslam/" rel="noopener">Dalton Haslam, MD, MBA</a></p>
       <h1>Medicare re&#8209;prices every clinician on January&nbsp;1.</h1>
       <p class="dek">{{HERO_DEK}}</p>
-      <aside class="box stopgap" aria-label="Stopgap">{{STOPGAP}}</aside>
 
       <form class="lookup" id="lookup" role="search" autocomplete="off">
         <div class="row">
@@ -74,16 +73,15 @@
         <div class="cut"><b>{{N_CUT}}</b><span>specialties paid less per service</span></div>
         <div class="raise"><b>{{N_RAISE}}</b><span>paid more</span></div>
       </div>
-      <p>{{SPEC_FACTS}}</p>
       <p>{{SPEC_BODY}}</p>
-      <p>{{SPEC_STOPGAP}}</p>
+      <p>{{SPEC_FACTS}}</p>
+      <p>{{SPEC_GAP}}</p>
       <p class="note">{{SPEC_NOTE}}</p>
     </div>
     <figure>
       <div class="legend" aria-hidden="true">
-        <span><i class="hollow"></i>CMS's impact table (relative values only)</span>
-        <span><i class="cut"></i><i class="raise"></i>With the conversion factor and the geographic changes (from {{STOP_AFTER}})</span>
-        <span><i class="tick"></i>{{STOP_SHORT}} 2027, with the stopgap</span>
+        <span><i class="cut"></i><i class="raise"></i>Same services at 2027 rates, against 2026</span>
+        <span><i class="hollow"></i>CMS's own estimate (relative values only)</span>
       </div>
       {{SPEC_CHART}}
       <figcaption>{{SPEC_CAPTION}}</figcaption>
@@ -123,15 +121,15 @@
 
 <section class="chapter" id="map">
   <div class="wrap">
-    <h2>Where the floor gives way</h2>
+    <h2>Same service, different change</h2>
     <p class="lede">{{MAP_LEDE}}</p>
     <div class="controls">
       <div class="box"><label class="lab" for="map-code">Service<span class="sr"> to map</span></label>
         <select id="map-code">{{MAP_OPTIONS}}</select></div>
       <div class="box"><label class="lab" for="map-measure">Show<span class="sr"> on the map</span></label>
         <select id="map-measure">
-          <option value="pct">Change from 2026 to 2027 (from {{STOP_AFTER}})</option>
-          <option value="usd">2027 payment (from {{STOP_AFTER}})</option>
+          <option value="pct">Change from 2026 to 2027</option>
+          <option value="usd">2027 payment</option>
         </select></div>
     </div>
     <figure class="map-wrap" id="map-fig">
@@ -147,13 +145,28 @@
 <section class="chapter" id="why">
   <div class="wrap two">
     <div class="sticky">
-      <h2>Why the dollar shrank</h2>
+      <h2>Why the dollar stood still</h2>
       <p class="lede">{{WHY_LEDE}}</p>
     </div>
     <div>
       <figure>{{WATERFALL}}<figcaption>{{WATERFALL_CAPTION}}</figcaption></figure>
       <h3>What moved the relative values</h3>
       <ul class="drivers">{{DRIVERS}}</ul>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="congress">
+  <div class="wrap two">
+    <div class="sticky">
+      <h2>What Congress prevented</h2>
+      <p class="lede">{{CONGRESS_LEDE}}</p>
+    </div>
+    <div>
+      {{CONGRESS_TABLE}}
+      <h3>What could return in 2028</h3>
+      <ul>{{CONGRESS_NEXT}}</ul>
+      <p class="note">{{CONGRESS_SRC}}</p>
     </div>
   </div>
 </section>
