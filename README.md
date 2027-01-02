@@ -5,7 +5,7 @@ Every specialty's raise or cut, why, and a statement that prices any clinician's
 
 ## What the site shows
 
-- **Every specialty, priced in full.** CMS's specialty impact table counts relative-value changes only. The chart prices every clinician's own services at the 2026 and 2027 rates in force, by specialty, beside CMS's figure.
+- **2027 payment change by specialty.** CMS's specialty impact table counts relative-value changes only. The chart prices every clinician's own services at the 2026 and 2027 rates in force, by specialty, beside CMS's figure.
 - **Your 2027 statement.** Look up a clinician by name or NPI in CMS's public file, or start from a specialty's typical code mix. The same services are priced at 2026 and 2027 rates, split into conversion-factor, relative-value and geographic effects. Every line can be edited: volumes, place of service, codes, ZIP code, QP status, ACO.
 - **What Congress prevented, and what could return in 2028.** The page shows the rates in force for all of 2027: the final rule as changed by H.R. 2290 (signed December 29, 2026), which runs a 2.365% increase and the 1.0 work GPCI floor through the year and pays six behavioral health integration codes at 175%. Those figures and citations live only in `pipeline/core/law2027.json`; after changing it, re-run `node pipeline/stats/specialty_effects.mjs`, then the build.
 - **The spread** of practitioner-level changes within a specialty, from CMS's practitioner file.

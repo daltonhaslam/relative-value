@@ -54,12 +54,14 @@
         <ul class="results" id="q-results" hidden></ul>
         <p class="privacy-note" id="q-help">{{LOOKUP_NOTE}}</p>
       </form>
-      <p class="or">Or start from a typical practice:</p>
-      <div class="chips" id="hero-chips">{{HERO_CHIPS}}</div>
     </div>
 
-    <div class="demo" role="group" aria-label="Example statement">
-      {{DEMO}}
+    <div>
+      <div class="demo" role="group" aria-label="Example statement">
+        {{DEMO}}
+      </div>
+      <p class="or">Start from a typical practice:</p>
+      <div class="chips" id="hero-chips">{{HERO_CHIPS}}</div>
     </div>
   </div>
 </section>
@@ -67,7 +69,7 @@
 <section class="chapter" id="specialties">
   <div class="wrap two">
     <div class="sticky">
-      <h2>Every specialty, priced in full</h2>
+      <h2>2027 payment change by specialty</h2>
       <p class="lede">{{SPEC_LEDE}}</p>
       <div class="tally">
         <div class="cut"><b>{{N_CUT}}</b><span>specialties paid less per service</span></div>
@@ -81,7 +83,7 @@
     <figure>
       <div class="legend" aria-hidden="true">
         <span><i class="cut"></i><i class="raise"></i>Same services at 2027 rates, against 2026</span>
-        <span><i class="hollow"></i>CMS's own estimate (relative values only)</span>
+        <span><i class="hollow"></i>CMS's own estimate (RVUs only)</span>
       </div>
       {{SPEC_CHART}}
       <figcaption>{{SPEC_CAPTION}}</figcaption>
@@ -121,7 +123,7 @@
 
 <section class="chapter" id="map">
   <div class="wrap">
-    <h2>Same service, different change</h2>
+    <h2>How the change varies by locality</h2>
     <p class="lede">{{MAP_LEDE}}</p>
     <div class="controls">
       <div class="box"><label class="lab" for="map-code">Service<span class="sr"> to map</span></label>
@@ -145,12 +147,13 @@
 <section class="chapter" id="why">
   <div class="wrap two">
     <div class="sticky">
-      <h2>Why the dollar stood still</h2>
+      <h2>Why the conversion factor barely changed</h2>
       <p class="lede">{{WHY_LEDE}}</p>
     </div>
     <div>
       <figure>{{WATERFALL}}<figcaption>{{WATERFALL_CAPTION}}</figcaption></figure>
-      <h3>What moved the relative values</h3>
+      <h3>What moved the RVUs</h3>
+      <p class="note">Page cites (PI pp.) are to the public-inspection PDF of the CY2027 final rule.</p>
       <ul class="drivers">{{DRIVERS}}</ul>
     </div>
   </div>
